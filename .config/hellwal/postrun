@@ -8,13 +8,13 @@ waldir="${XDG_CACHE_HOME:-$HOME/.cache}/wal"
 xrdb -merge "$waldir/colors.Xresources" 2>/dev/null
 
 # Symlink dunstrc, zathurarc, kitty und alacritty colors zu config dirs
-dunstconf="${XDG_CONFIG_HOME:-$HOME/.config}/dunst/dunstrc"
+dunstconf="${XDG_CONFIG_HOME:-$HOME/.config}/dunst/dunstrc.d/10-dunst-farben.conf"
 zathuraconf="${XDG_CONFIG_HOME:-$HOME/.config}/zathura/zathura-colors"
 kittyconf="${XDG_CONFIG_HOME:-$HOME/.config}/kitty/colors-kitty.conf"
 alacrittyconf="${XDG_CONFIG_HOME:-$HOME/.config}/alacritty/colors-alacritty.toml"
 
 mkdir -p "${dunstconf%/*}" "${zathuraconf%/*}" "${kittyconf%/*}" "${alacrittyconf%/*}"
-ln -sf "$waldir/dunstrc" "$dunstconf"
+ln -sf "$waldir/dunst-farben.conf" "$dunstconf"
 ln -sf "$waldir/zathura-colors" "$zathuraconf"
 ln -sf "$waldir/colors-kitty.conf" "$kittyconf"
 ln -sf "$waldir/colors-alacritty.toml" "$alacrittyconf"

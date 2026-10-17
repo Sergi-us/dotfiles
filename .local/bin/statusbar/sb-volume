@@ -17,9 +17,9 @@ show_volume_notification() {
     # Bereich 0-100: low urgency
     # Bereich 101-200: normal urgency
     if [ "$new_vol" -le 100 ]; then
-        urgency="low"
-    else
         urgency="normal"
+    else
+        urgency="low"
     fi
 
     dunstify -u "$urgency" -h "int:value:$new_vol" --replace=69420 "Lautstärke" "$new_vol%"

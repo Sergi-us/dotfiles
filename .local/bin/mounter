@@ -1,11 +1,11 @@
 #!/bin/bash
+## 2026-10-02   SARBS core DEV - HANDY: Mountpoint automatisch unter /run/media/$USER
 ## 2026-05-10   SARBS core DEV
 # Abhängigkeiten: GNU Coreutils, find, iconv, lsblk, mountpoint, notify-send, rofi, sed, simple-mtpfs, udisks2 (udisksctl)
 ## 2025-08-29   SARBS - ASCII-Marker mit Phyton parsing
 ## Mountet Android-Telefone und USB-Laufwerke (verschlüsselt oder nicht)
 ## WICHTIG: Nutzt ASCII-Marker [TYPE] statt Emojis für Portabilität!
 ## Die Marker bestimmen die Mount-Logik und Optionen.
-## Dependencies: dmenu, simple-mtpfs (für Android), cryptsetup (für LUKS)
 
 IFS='
 '
@@ -13,7 +13,9 @@ IFS='
 # Funktion zum Escapen von Handy-Namen für sichere Filesystem-Namen
 # Entfernt Sonderzeichen und konvertiert zu ASCII
 escape() {
-    echo "$@" | iconv -cf UTF-8 -t ASCII//TRANSLIT | tr -d '[:punct:]' | tr '[:upper:]' | tr ' ' '-' | sed "s/-\+/-/g;s/\(^-\|-\$\)//g"
+    # Fix 2026-10-02: tr brauchte zwingend zwei Mengen ('[:upper:]' allein war
+    # ein Syntaxfehler, tr brach ab und die Funktion lieferte einen LEEREN String!)
+    echo "$@" | iconv -cf UTF-8 -t ASCII//TRANSLIT | tr -d '[:punct:]' | tr '[:upper:]' '[:lower:]' | tr ' ' '-' | sed "s/-\+/-/g;s/\(^-\|-\$\)//g"
 }
 
 # Gerätetyp-Erkennung basierend auf Device-Namen und System-Info
@@ -138,12 +140,12 @@ chosen="$(echo "$alldrives" | rofi_menu -p "Welches Laufwerk mounten?")"
 # ========== PARSE DIE AUSWAHL ==========
 # Der Marker [TYPE] bestimmt die Mount-Logik!
 marker="${chosen%%]*}"         # Alles vor ]
-marker="${marker#[}"           # [ entfernen
+marker="${marker#[}"           # ] entfernen
 marker="${marker// /}"         # Spaces entfernen
 
-# Device-Pfad ist zwischen "] " und " ("
-device="${chosen#*] }"         # Alles nach "] "
-device="${device%% (*}"        # Alles vor " ("
+# Device-Pfad ist zwischen "[" und "()"
+device="${chosen#*] }"         # Alles nach "[] "
+device="${device%% (*}"        # Alles vor " ()" )
 
 # ========== HILFSFUNKTIONEN ==========
 
@@ -174,8 +176,6 @@ attemptmount() {
 # ========== HAUPTLOGIK - Marker-basierte Aktionen ==========
 case "$marker" in
     HDD|SSD|USB|NVME|DVD|DISK)
-        # <<< DEV-Modus Start: udisksctl statt sudo mount >>>
-        # Vorteil: udisksctl nutzt den Udisks2-Daemon via Polkit. Keine sudo-Rechte nötig.
         # Mountpoints werden automatisch unter /run/media/$USER/ erstellt.
         # Berechtigungen (uid/gid) werden vom System automatisch korrekt gesetzt.
         if attemptmount "$device"; then
@@ -189,43 +189,6 @@ case "$marker" in
                 exit 1
             fi
         fi
-
-        # --- Alter Sudo-Code auskommentiert ---
-        # # Normale Laufwerke
-        # if attemptmount "$device"; then
-        #     exit
-        # else
-        #     getmount
-        # 
-        #     # Dateisystem des Geräts erkennen (entscheidet über die Mount-Optionen!)
-        #     devfs=$(lsblk -no fstype "$device" 2>/dev/null | head -n1)
-        #     [ -z "$devfs" ] && devfs=$(sudo -A blkid -s TYPE -o value "$device" 2>/dev/null)
-        # 
-        #     case "$devfs" in
-        #         vfat|exfat|ntfs|ntfs3)
-        #             case "$marker" in
-        #                 USB|HDD) opts="uid=$(id -u),gid=$(id -g),sync" ;;
-        #                 SSD|NVME) opts="uid=$(id -u),gid=$(id -g),noatime" ;;
-        #                 DVD) opts="ro,uid=$(id -u),gid=$(id -g)" ;;
-        #                 *) opts="uid=$(id -u),gid=$(id -g)" ;;
-        #             esac
-        #             sudo -A mount "$device" "$mp" -o "$opts" || {
-        #                 notify-send "✗ Fehler" "Mount fehlgeschlagen für $device ($devfs)"
-        #                 exit 1
-        #             }
-        #             ;;
-        #         *)
-        #             sudo -A mount "$device" "$mp" || {
-        #                 notify-send "✗ Fehler" "Mount fehlgeschlagen für $device ($devfs)"
-        #                 exit 1
-        #             }
-        #             sudo -A chown "$(id -u):$(id -g)" "$mp"
-        #             ;;
-        #     esac
-        # 
-        #     notify-send "✔ $marker gemountet" "$device ($devfs) zu $mp gemountet."
-        # fi
-        # <<< DEV-Modus Ende >>>
         ;;
 
     LUKS)
@@ -265,64 +228,65 @@ case "$marker" in
             notify-send "✗ Fehler" "Konnte gemapptes LUKS-Device nicht ermitteln."
             exit 1
         fi
-
-        # --- Alter Sudo-Code auskommentiert ---
-        # # Verschlüsselte Laufwerke - automatisch nach /mnt/usb[num]
-        # num=0
-        # while [ -e "/dev/mapper/usb$num" ]; do
-        #     num=$((num + 1))
-        # done
-        # 
-        # lukspw=$(rofi -dmenu -password -p "LUKS Passwort für ${device##*/}: " \
-        #     -theme-str 'window { width: 30%; padding: 2%; } mainbox { children: [prompt, entry]; } listview { enabled: false; }')
-        # 
-        # [ -z "$lukspw" ] && exit 0
-        # 
-        # if ! error_msg=$(printf "%s" "$lukspw" | sudo -A cryptsetup open --key-file=- "$device" "usb$num" 2>&1); then
-        #     notify-send "✗ Entschlüsselung fehlgeschlagen" "${error_msg:-Unbekannter Fehler}"
-        #     lukspw=""
-        #     exit 1
-        # fi
-        # lukspw=""
-        # 
-        # sleep 0.5
-        # 
-        # if [ -b "/dev/mapper/usb$num" ]; then
-        #     mp="/mnt/usb$num"
-        #     [ ! -d "$mp" ] && sudo -A mkdir -p "$mp"
-        # 
-        #     luks_fs=$(lsblk -no fstype "/dev/mapper/usb$num" 2>/dev/null | head -n1)
-        # 
-        #     case "$luks_fs" in
-        #         vfat|exfat|ntfs|ntfs3)
-        #             sudo -A mount -o "uid=$(id -u),gid=$(id -g)" "/dev/mapper/usb$num" "$mp" ;;
-        #         *)
-        #             sudo -A mount "/dev/mapper/usb$num" "$mp" ;;
-        #     esac || {
-        #         notify-send "✗ Fehler" "Mount fehlgeschlagen ($luks_fs)"
-        #         sudo -A cryptsetup close "usb$num"
-        #         exit 1
-        #     }
-        #     case "$luks_fs" in ext4|btrfs|xfs|f2fs|"") sudo -A chown "$(id -u):$(id -g)" "$mp" ;; esac
-        # 
-        #     notify-send "✔ LUKS gemountet" "$device ($luks_fs) zu $mp gemountet."
-        # else
-        #     notify-send "✗ Fehler" "Konnte Block-Gerät /dev/mapper/usb$num nicht finden"
-        #     exit 1
-        # fi
-        # <<< DEV-Modus Ende >>>
         ;;
 
     HANDY)
-        # <<< DEV-Modus Start: Userspace MTP Mount >>>
-        # simple-mtpfs als normaler User ausführen. Dadurch entfällt "allow_other" und 
+        # <<< DEV-Modus Start: Userspace MTP Mount mit Auto-Mountpoint >>>
+        # simple-mtpfs als normaler User ausführen. Dadurch entfällt "allow_other" und
         # die Berechtigungen stimmen automatisch für den User.
         notify-send "📱 Hinweis" "Erlaube Dateizugriff auf dem Handy"
-        getmount
 
-        # Device-Nummer aus der MTP-Liste extrahieren
-        number="${chosen#*] }"
-        number="${number%%:*}"
+        # === Automatischen Mountpoint ableiten (udisks2-Logik übernehmen) ===
+        # Format der Liste: "1: Google IncNexus/Pixel (MTP+ADB)"
+        # Ziel: /run/media/$USER/<handymodell> - jedes Modell bekommt seinen eigenen,
+        # wiedererkennbaren Pfad; die interaktive Rofi-Abfrage entfällt.
+        #
+        # DEV-Modus - alternative Ansätze (nicht aktiv):
+        #   a) Nur die Nummer als Pfad (/run/media/$USER/1) - instabil, die Nummer
+        #      wechselt beim Umstecken und ist nicht aussagekräftig.
+        #   b) $XDG_RUNTIME_DIR (/run/user/1000/...) - gehört dem User automatisch,
+        #      liegt aber NICHT wie die udisks2-Drives unter /run/media/$USER.
+        #   c) getmount() interaktiv abfragen lassen = der alte Ansatz (erhalten als
+        #      Fallback unten, falls die Basis nicht beschreibbar ist).
+        devinfo="${chosen#*] }"          # "1: Google IncNexus/Pixel (MTP+ADB)"
+        number="${devinfo%%:*}"          # "1" - simple-mtpfs Geräte-Nummer
+        handymodell="$(escape "${devinfo#*: }")"  # "google-incnexuspixel-mtpadb"
+
+        # Fallback-Name, falls escape() nichts liefert (z.B. nur Sonderzeichen)
+        [ -z "$handymodell" ] && handymodell="handy"
+
+        mediabase="/run/media/${USER:-$(id -un)}"
+        mp="${mediabase}/${handymodell}"
+
+        # Kollisionsbehandlung analog udisks2: ist der Zielpfad bereits ein
+        # Mountpoint (zweites Handy selben Modells) oder ein nicht-leerer Ordner,
+        # wird "~1", "~2" ... angehängt. Leere Reste-Ordner vom letzten Aushängen
+        # werden dagegen wiederverwendet.
+        i=0
+        while [ -d "$mp" ] && { mountpoint -q "$mp" || [ -n "$(ls -A "$mp")" ]; }; do
+            i=$((i+1))
+            mp="${mediabase}/${handymodell}~${i}"
+        done
+
+        # Mountpoint anlegen. ACHTUNG Berechtigungsfall: udisks2 erzeugt
+        # /run/media/$USER als ROOT mit nur lesender ACL für den User
+        # (udiskslinuxfilesystem.c, mkdir 0750 + add_acl r-x) - ein eigener
+        # Unterordner (simple-mtpfs läuft als User!) scheitert dann mit EACCES.
+        # Die Basis muss einmalig dem User gehören; udisks2 respektiert ein
+        # bestehendes Verzeichnis und ändert es nie wieder. Einmalig einrichten:
+        #   sudo install -d -o "$USER" -g "$(id -gn)" -m 0750 "/run/media/$USER"
+        #   echo "d /run/media/$USER 0750 $USER $(id -gn) -" | sudo tee /etc/tmpfiles.d/mounter.conf
+        # (tmpfiles.d macht das bootfest, da /run ein flüchtiges tmpfs ist.)
+        if ! mkdir -p "$mp"; then
+            # Kein /dev/null-Nirvana: Ursache sichtbar auf stderr + Notification,
+            # dann Fallback auf die bewährte interaktive Mountpunkt-Wahl.
+            echo "mounter: KEIN Schreibrecht auf ${mediabase} - Auto-Mountpoint nicht möglich!" >&2
+            echo "mounter: Einmalig einrichten:  sudo install -d -o '${USER:-$(id -un)}' -g '$(id -gn)' -m 0750 '${mediabase}'" >&2
+            echo "mounter: Bootfest per:  sudo mkdir -p /etc/tmpfiles.d && echo 'd ${mediabase} 0750 ${USER:-$(id -un)} $(id -gn) -' | sudo tee /etc/tmpfiles.d/mounter.conf" >&2
+            notify-send "⚠ Handy: kein Auto-Mountpoint" "Kein Schreibrecht auf ${mediabase} - Mountpunkt wird interaktiv abgefragt (Details: stderr)."
+            # Alter Ansatz (ursprünglich der einzige Weg):
+            getmount || exit 0
+        fi
 
         # simple-mtpfs ohne sudo ausführen!
         simple-mtpfs \
@@ -332,23 +296,6 @@ case "$marker" in
             exit 1
         }
         notify-send "✔ Handy gemountet" "Android zu $mp gemountet"
-
-        # --- Alter Sudo-Code auskommentiert ---
-        # # Android/MTP Geräte
-        # notify-send "📱 Hinweis" "Erlaube Dateizugriff auf dem Handy"
-        # getmount
-        # 
-        # number="${chosen#*] }"
-        # number="${number%%:*}"
-        # 
-        # sudo -A simple-mtpfs -o allow_other \
-        #     -o fsname="simple-mtpfs-$(escape "$chosen")" \
-        #     --device "$number" "$mp" || {
-        #     notify-send "✗ Fehler" "Mount fehlgeschlagen"
-        #     exit 1
-        # }
-        # notify-send "✔ Handy gemountet" "Android zu $mp gemountet"
-        # <<< DEV-Modus Ende >>>
         ;;
 
     *)

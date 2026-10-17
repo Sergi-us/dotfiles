@@ -46,10 +46,14 @@ sudo rsync \
     --include="/home/${USER}/.local/aur/***" \
     --include="/home/${USER}/.local/share/***" \
     --include="/home/${USER}/.local/src/***" \
+    --include="/home/${USER}/C-Programieren/" \
+    --include="/home/${USER}/C-Programieren/***" \
     --include="/home/${USER}/Bilder/" \
     --include="/home/${USER}/Bilder/***" \
     --include="/home/${USER}/Dokumente/" \
     --include="/home/${USER}/Dokumente/***" \
+    --include="/home/${USER}/Monero/" \
+    --include="/home/${USER}/Monero/***" \
     --include="/home/${USER}/www/" \
     --include="/home/${USER}/www/***" \
     --include="/home/${USER}/Musik/" \

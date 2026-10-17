@@ -47,6 +47,7 @@ sudo rsync \
     --exclude=/lost+found \
     --exclude=/var/cache \
     --exclude=/boot \
+    --exclude=swapfile \
     / "${BACKUP_DIR}"
 
 # Sicherstellen, dass alle Daten auf die Festplatte geschrieben wurden

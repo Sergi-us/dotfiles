@@ -1,65 +1,67 @@
 * {
-    active-background: #%%color2%%;
-    active-foreground: @background;
-    normal-background: @foreground;
-    normal-foreground: @background;
-    urgent-background: #%%color1%%;
-    urgent-foreground: @background;
+    active-background: #%% color2.hex %%;
+    active-foreground: #%% foreground.hex %%;
+    normal-background: #%% background.hex %%;
+    normal-foreground: #%% foreground.hex %%;
+    urgent-background: #%% color1.hex %%;
+    urgent-foreground: #%% foreground.hex %%;
 
-    alternate-active-background: @foreground;
-    alternate-active-foreground: @background;
-    alternate-normal-background: @foreground;
-    alternate-normal-foreground: @background;
-    alternate-urgent-background: @foreground;
-    alternate-urgent-foreground: @background;
+    alternate-active-background: #%% background.hex %%;
+    alternate-active-foreground: #%% foreground.hex %%;
+    alternate-normal-background: #%% background.hex %%;
+    alternate-normal-foreground: #%% foreground.hex %%;
+    alternate-urgent-background: #%% background.hex %%;
+    alternate-urgent-foreground: #%% foreground.hex %%;
 
-    selected-active-background: #%%color1%%;
-    selected-active-foreground: @background;
-    selected-normal-background: #%%color2%%;
-    selected-normal-foreground: @background;
-    selected-urgent-background: #%%color3%%;
-    selected-urgent-foreground: @background;
+    selected-active-background: #%% color1.hex %%;
+    selected-active-foreground: #%% foreground.hex %%;
+    selected-normal-background: #%% color2.hex %%;
+    selected-normal-foreground: #%% foreground.hex %%;
+    selected-urgent-background: #%% color3.hex %%;
+    selected-urgent-foreground: #%% foreground.hex %%;
 
-    background-color: @foreground;
-    background: #%%background%%;
-    foreground: #%%foreground%%;
-    border-color: @foreground;
+    background-color: #%% background.hex %%;
+    background: #%% background.hex %%;
+    foreground: #%% foreground.hex %%;
+    border-color: @active-background;
     spacing: 2;
 }
 
-#window {
-    background-color: @foreground;
-    border: 0;
+window {
+    background-color: @background;
+    border-color: @active-background;
+    border-radius: 20px;
+    border: 3;
     padding: 2.5ch;
 }
 
-#mainbox {
+mainbox {
     border: 0;
     padding: 0;
 }
 
-#message {
+message {
     border: 2px 0px 0px;
     border-color: @border-color;
     padding: 1px;
 }
 
-#textbox {
-    text-color: @background;
+textbox {
+    text-color: @foreground;
 }
 
-#inputbar {
+inputbar {
     children:   [ prompt,textbox-prompt-colon,entry,case-indicator ];
 }
 
-#textbox-prompt-colon {
+textbox-prompt-colon {
     expand: false;
     str: ":";
     margin: 0px 0.3em 0em 0em;
     text-color: @normal-foreground;
 }
 
-#listview {
+listview {
     fixed-height: 0;
     border: 2px 0px 0px;
     border-color: @border-color;
@@ -68,94 +70,100 @@
     padding: 2px 0px 0px;
 }
 
-#element {
+element {
     border: 0;
+    border-radius: 10px;
     padding: 1px;
 }
 
-#element.normal.normal {
+element-text, element-icon {
+    background-color: inherit;
+    text-color:       inherit;
+}
+
+element.normal.normal {
     background-color: @normal-background;
     text-color: @normal-foreground;
 }
 
-#element.normal.urgent {
+element.normal.urgent {
     background-color: @urgent-background;
     text-color: @urgent-foreground;
 }
 
-#element.normal.active {
+element.normal.active {
     background-color: @active-background;
     text-color: @active-foreground;
 }
 
-#element.selected.normal {
+element.selected.normal {
     background-color: @selected-normal-background;
     text-color: @selected-normal-foreground;
 }
 
-#element.selected.urgent {
+element.selected.urgent {
     background-color: @selected-urgent-background;
     text-color: @selected-urgent-foreground;
 }
 
-#element.selected.active {
+element.selected.active {
     background-color: @selected-active-background;
     text-color: @selected-active-foreground;
 }
 
-#element.alternate.normal {
+element.alternate.normal {
     background-color: @alternate-normal-background;
     text-color: @alternate-normal-foreground;
 }
 
-#element.alternate.urgent {
+element.alternate.urgent {
     background-color: @alternate-urgent-background;
     text-color: @alternate-urgent-foreground;
 }
 
-#element.alternate.active {
+element.alternate.active {
     background-color: @alternate-active-background;
     text-color: @alternate-active-foreground;
 }
 
-#scrollbar {
+scrollbar {
     width: 4px;
     border: 0;
     handle-width: 8px;
     padding: 0;
 }
 
-#sidebar {
+sidebar {
     border: 2px 0px 0px;
     border-color: @border-color;
 }
 
-#button {
+button {
     text-color: @normal-foreground;
 }
 
-#button.selected {
+button.selected {
     background-color: @selected-normal-background;
     text-color: @selected-normal-foreground;
 }
 
-#inputbar {
+inputbar {
     spacing: 0;
     text-color: @normal-foreground;
     padding: 1px;
 }
 
-#case-indicator {
+case-indicator {
     spacing: 0;
     text-color: @normal-foreground;
 }
 
-#entry {
+entry {
     spacing: 0;
     text-color: @normal-foreground;
 }
 
-#prompt {
+prompt {
     spacing: 0;
     text-color: @normal-foreground;
 }

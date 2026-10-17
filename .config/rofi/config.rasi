@@ -171,4 +171,4 @@ configuration {
 
 // @theme "/usr/share/rofi/themes/gruvbox-dark.rasi"
 /* Pywal colors - wird bei jedem wal update aktualisiert */
-@import "~/.cache/wal/colors-rofi-dark.rasi"
+@import "~/.cache/wal/rofi.rasi"

@@ -1,0 +1,62 @@
+[global]
+    monitor = 0
+    follow = keyboard
+    width = 300
+    height = (0, 300)
+    offset = (15, 25)
+    notification_limit = 20
+    sort = yes
+    font = JetBrains Mono Nerd Font ExtraLight 8
+    line_height = 0
+    frame_width = 1
+    corner_radius = 5
+    separator_height = 1
+    separator_color = auto
+    padding = 2
+    horizontal_padding = 12
+    text_icon_padding = 15
+    transparency = 0
+    gap_size = 0
+    icon_theme = Adwaita
+    min_icon_size = 48
+    max_icon_size = 64
+    markup = full
+    format = "<b>%s</b>\n%b"
+    alignment = left
+    vertical_alignment = center
+    word_wrap = yes
+    force_xwayland = false
+    mouse_left_click = close_current
+    mouse_middle_click = do_action, close_current
+    mouse_right_click = context
+
+[experimental]
+    per_monitor_dpi = false
+    pause_on_mouse_over = true
+
+
+[urgency_low]
+    # IMPORTANT: colors have to be defined in quotation marks.
+    # Otherwise the "#" and following would be interpreted as a comment.
+    background = "#222222"
+    foreground = "#888888"
+    timeout = 10
+    # Icon for notifications with low urgency
+    default_icon = dialog-information
+
+[urgency_normal]
+    background = "#285577"
+    foreground = "#ffffff"
+    timeout = 10
+    override_pause_level = 30
+    # Icon for notifications with normal urgency
+    default_icon = dialog-information
+
+[urgency_critical]
+    background = "#900000"
+    foreground = "#ffffff"
+    frame_color = "#ff0000"
+    timeout = 0
+    override_pause_level = 60
+    # Icon for notifications with critical urgency
+    default_icon = dialog-warning

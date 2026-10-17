@@ -2,13 +2,18 @@
 ## 2026-08-25 SARBS extra
 # Abhängigkeiten: ffmpeg, whisper-cli
 # whisper-transcribe - Video-Transkription mit whisper.cpp
-# Erstellt <videodatei>-transkript.txt und -transkript.json (mit Zeitstempeln)
-
+# Erzeugt Transkript-Dateien nach dem Quellvideo benannt.
+#
 # ===== KONFIGURATION =====
 # Verfügbare Modelle: tiny, base, small, medium, large-v3
 # (ohne .en = multilingual, mit .en = nur englisch)
 MODEL="medium"
 SPRACHE="de"
+#
+# Ausgabeformate (true/false) – alle mit Zeitstempeln
+OUTPUT_VTT=true    # WebVTT - YouTube-kompatibel, editorfreundlich
+OUTPUT_JSON=true   # JSON - maschinenlesbar, volle Metadaten
+OUTPUT_SRT=true   # SRT (SubRip) - klassisches Untertitel-Format
 # =========================
 
 set -e
@@ -92,8 +97,23 @@ for video in "$@"; do
         continue
     fi
 
+    # Ausgabeformate dynamisch zusammenstellen
+    output_flags=""
+    expected_files=""
+    [ "${OUTPUT_VTT}" = "true" ] && output_flags="${output_flags} -ovtt" && expected_files="${expected_files} .vtt"
+    [ "${OUTPUT_JSON}" = "true" ] && output_flags="${output_flags} -oj" && expected_files="${expected_files} .json"
+    [ "${OUTPUT_SRT}" = "true" ] && output_flags="${output_flags} -osrt" && expected_files="${expected_files} .srt"
+
+    # Mindestens ein Format muss aktiviert sein
+    if [ -z "${output_flags}" ]; then
+        echo "Fehler: Kein Ausgabeformat aktiviert (OUTPUT_VTT/JSON/SRT)." >&2
+        rm -f "${wav_file}"
+        echo ""
+        continue
+    fi
+
     echo "Transkribiere..."
-    if ! whisper-cli -m "${MODEL_PATH}" -f "${wav_file}" -l "${SPRACHE}" -otxt -oj -of "${dir}/${name}-transkript"; then
+    if ! whisper-cli -m "${MODEL_PATH}" -f "${wav_file}" -l "${SPRACHE}" ${output_flags} -of "${dir}/${name}"; then
         rm -f "${wav_file}"
         echo "Fehler: Transkription fehlgeschlagen für ${base}"
         echo ""
@@ -102,10 +122,22 @@ for video in "$@"; do
 
     rm -f "${wav_file}"
 
-    if [ -f "${dir}/${name}-transkript.txt" ] && [ -f "${dir}/${name}-transkript.json" ]; then
-        echo "Fertig: ${dir}/${name}-transkript.txt, ${dir}/${name}-transkript.json"
+    # Prüfen ob die aktivierten Dateien erstellt wurden
+    all_ok=true
+    created_files=""
+    for ext in ${expected_files}; do
+        if [ -f "${dir}/${name}${ext}" ]; then
+            created_files="${created_files} ${dir}/${name}${ext}"
+        else
+            echo "Fehler: Erwartete Datei fehlt: ${dir}/${name}${ext}" >&2
+            all_ok=false
+        fi
+    done
+
+    if [ "${all_ok}" = "true" ]; then
+        echo "Fertig: ${created_files}"
     else
-        echo "Fehler: Transkription fehlgeschlagen für ${base}"
+        echo "Fehler: Transkription unvollständig für ${base}"
     fi
     echo ""
 done
