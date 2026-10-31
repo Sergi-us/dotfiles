@@ -28,4 +28,5 @@ esac
 # free --mebi | sed -n '2{p;q}' | awk -v rp="$ram_percent" '{printf " %s%%", rp}'
 # free --mebi | sed -n '2{p;q}' | awk '{printf " ${ram_percent}%"}'
 # free --mebi | sed -n '2{p;q}' | awk '{printf (" %2.2fGB", ( $3 / 1024), ($2 / 1024))}'
-free --mebi | sed -n '2{p;q}' | awk '{printf (" ", ( $3 / 1024), ($2 / 1024))}'
+free --mebi | sed -n '2{p;q}' | awk '{printf ("", ( $3 / 1024), ($2 / 1024))}'
+# free --mebi | sed -n '2{p;q}' | awk '{printf ("", ( $3 / 1024), ($2 / 1024))}'

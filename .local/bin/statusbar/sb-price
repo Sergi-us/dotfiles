@@ -1,6 +1,6 @@
 #!/bin/sh
-## 2025-11-17   SARBS
-# Abhängigkeiten: GNU Coreutils (cat, date, mkdir, rm, stat, uptime), awk, deno, notify-send, sed, setsid
+## 2026-10-31   SARBS core DEV
+# Abhängigkeiten: GNU Coreutils (cat, date, mkdir, mv, rm, stat), awk, curl, notify-send, sed, setsid, tr
 
 # Cryptocurrency Price Checker
 # SARBS 09.11.2024
@@ -8,6 +8,25 @@
 # Beschreibung:
 # Dieses Skript ruft Kryptowährungspreise von rate.sx ab und zeigt sie formatiert an.
 # Es speichert auch Preishistorien und kann Preisgrafiken anzeigen.
+#
+# DEV-Hinweis (2026-10-31): rate.sx liefert Fiat-Subdomains (eur./gbp./...) nicht mehr aus
+# ("ERROR: Unknown currency: EUR" - und das mit HTTP 200, curl -sf merkt es nicht!).
+# Nur usd. und Krypto-Subdomains (btc.) funktionieren noch.
+#   Ansatz A (neu, aktiv):  USD-Preis von rate.sx holen, Umrechnung nach EUR/GBP mit
+#                           EZB-Referenzkursen von api.frankfurter.dev. Chart bleibt in USD.
+#                           + Charts/Cache-Logik bleiben erhalten, minimale Abweichung
+#                           - EUR-Preis ist umgerechnet, nicht direkt von der Börse
+#   Ansatz B (alt, auskommentiert): direkte Abfrage "${denom}.rate.sx" - serverseitig defekt.
+#
+# Ablauf:
+#   1. Konfiguration (Währungspaar, Icon, Symbol)
+#   2. Cache-Dateien und Frische-Prüfung
+#   3. Update-Funktionen (Preis, Chart, Wechselkurs)
+#   4. Mausklicks (Flags setzen)
+#   5. Update-Durchführung mit Inhaltsprüfung
+#   6. Preisermittlung und Umrechnung
+#   7. Benachrichtigungen
+#   8. Formatierung und Ausgabe
 #
 # Verwendung:
 #   price <Basiswährung-Zierwährung> <"Währungsname"> <Icon>
@@ -26,6 +45,8 @@
 
 # Grundlegende Konfiguration
 url="${CRYPTOURL:-rate.sx}"
+# EZB-Referenzkurse für die Umrechnung USD -> EUR/GBP (rate.sx liefert Fiat-Subdomains nicht mehr)
+fxurl="${FXURL:-https://api.frankfurter.dev/v1/latest?base=USD}"
 target="${1%%-*}"
 denom="${1##*-}"
 name="${2:-$1}"
@@ -42,10 +63,10 @@ case "$icon" in
 esac
 # Währungssymbol-Konfiguration
 case "$denom" in
-	"$target"|usd) denom="usd"; symb="$" ;;
+	"$target"|usd) denom="usd"; symb="" ;;
 	gbp) symb="£" ;;
-	eur) symb="€" ;;
-	btc) symb="₿" ;;
+	eur) symb="" ;;
+	btc) symb="" ;;
 	*) denom="eur"; symb="€" ;; # Fallback zu Euro als Standardwährung
 esac
 
@@ -53,80 +74,160 @@ esac
 interval="@1M"	# History contained in chart preceded by '@' (7d = 7 days)
 
 # Verzeichnis- und Dateikonfiguration
+# rate.sx liefert derzeit nur USD (und Krypto-Subdomains wie btc) zuverlässig aus:
+# Fiat-Subdomains antworten mit "ERROR: Unknown currency" bei HTTP 200.
+# Deshalb wird der Preis immer in der Fetch-Währung (usd/btc) gecacht und
+# für EUR/GBP erst bei der Anzeige umgerechnet. Der Chart bleibt in der Fetch-Währung.
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/crypto-prices"
-pricefile="$dir/$target-$denom"
-chartfile="$dir/$target-$denom-chart"
+if [ "$denom" = "btc" ]; then fetchdenom="btc"; else fetchdenom="usd"; fi
+rawfile="$dir/$target-$fetchdenom"
+chartfile="$dir/$target-$fetchdenom-chart"
+fxfile="$dir/fx-$fetchdenom-$denom"
 
 # Prüfe letzte Aktualisierung
-filestat="$(stat -c %x "$pricefile" 2>/dev/null)"
+# (stat ohne Ausgabe bei fehlendem Cache: erwartbarer Normalfall, kein Fehler)
+# DEV-Änderung: %y (mtime = Zeitpunkt des Datenabrufs) statt %x (atime).
+# atime ändert sich schon beim bloßen Anzeigen/cat des Cache und verfälscht
+# so die Frische-Prüfung; mtime ändert sich nur beim echten Update.
+filestat="$(stat -c %y "$rawfile" 2>/dev/null)"
+fxstat="$(stat -c %y "$fxfile" 2>/dev/null)"
 
 # Erstelle Cache-Verzeichnis falls nicht vorhanden
 [ -d "$dir" ] || mkdir -p "$dir"
 
-# Funktion zum Aktualisieren der Preisdaten
+# === Update-Funktionen ===
+
+# Zahlenprüfung: Cache-Inhalt muss eine Dezimalzahl sein (rate.sx liefert
+# Fehlermeldungen mit HTTP 200 - curl -sf allein erkennt das nicht)
+isnum() { case "$1" in
+	""|*[!0-9.]*) return 1 ;;
+	*) return 0 ;;
+esac ;}
+
+# Preis und Chart von rate.sx holen (immer in der Fetch-Währung usd/btc)
+# Alter Ansatz (serverseitig defekt seit ca. 2026-10): direkte Fiat-Subdomain.
+# rate.sx antwortet auf eur.rate.sx/1xmr mit "ERROR: Unknown currency: EUR" bei
+# HTTP 200; der Fehlertext landete im Cache und wurde als 0.000 angezeigt.
+# updateprice() { curl -sf \
+# 	--fail-early "${denom}.${url}/1${target}" "${denom}.${url}/${target}${interval}" \
+# 	--output "$pricefile" --output "$chartfile" ||
+# 	rm -f "$pricefile" "$chartfile" ;}
 updateprice() { curl -sf \
-	--fail-early "${denom}.${url}/1${target}" "${denom}.${url}/${target}${interval}" \
-	--output "$pricefile" --output "$chartfile" ||
-	rm -f "$pricefile" "$chartfile" ;}
+	--fail-early "${fetchdenom}.${url}/1${target}" "${fetchdenom}.${url}/${target}${interval}" \
+	--output "$rawfile" --output "$chartfile" || {
+		echo "sb-price: Fehler: Preisabfrage fehlgeschlagen (${fetchdenom}.${url}/1${target})" >&2
+		rm -f "$rawfile" "$chartfile"
+		return 1
+	} ;}
+
+# Wechselkurs USD -> Zielwährung von den EZB-Referenzkursen holen
+updatefx() {
+	fxupper="$(printf '%s' "$denom" | tr '[:lower:]' '[:upper:]')"
+	curl -sf "${fxurl}&symbols=${fxupper}" -o "${fxfile}.tmp" || {
+		echo "sb-price: Fehler: Wechselkursabfrage fehlgeschlagen (${fxurl}&symbols=${fxupper})" >&2
+		rm -f "${fxfile}.tmp"
+		return 1
+	}
+	sed -n 's/.*"'"${fxupper}"'":\([0-9.]*\).*/\1/p' "${fxfile}.tmp" > "$fxfile"
+	rm -f "${fxfile}.tmp"
+}
 
 # Prüfe ob Update notwendig (einmal täglich)
 [ "${filestat%% *}" != "$(date '+%Y-%m-%d')" ] &&
 	updateme="1"
+# Wechselkurs nur erneuern, wenn Ziel- und Fetch-Währung verschieden sind
+[ "$denom" != "$fetchdenom" ] && [ "${fxstat%% *}" != "$(date '+%Y-%m-%d')" ] &&
+	updatefxme="1"
 
 # Behandlung von Mausklicks
+# (Benachrichtigungen mit Preisangabe erfolgen erst nach der Preisermittlung)
 case $BLOCK_BUTTON in
     1) notify-send -u low "$icon Aktualisierung..." "Aktualisiere $name Preis..."
         updateme="1"
+        updatefxme="1"
         showupdate="1" ;;
 	2) setsid "$TERMINAL" -e less -Srf "$chartfile" ;;
-    3) uptime="$(date -d "$filestat" '+%D at %T' | sed "s|$(date '+%D')|Heute|")"
-       notify-send "$icon $name Modul" "\- <b>Exakter Preis: \$$(cat "$pricefile")</b>
-- M-Klick für Preisverlauf
-- L-Klick zum Aktualisieren
-- Zeigt 󰋚 während der Aktualisierung
-- <b>Letzte Aktualisierung:
-    $uptime</b>" ;;
+    3) showtooltip="1" ;;
     4) ;;
     5) ;;
 	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
 esac
 
-# Führe Update durch wenn nötig
-[ -n "$updateme" ] && updateprice "$target" && \
-    [ -n "$showupdate" ] && \
-    notify-send "$icon Update abgeschlossen." "$name Preis ist jetzt \$$(cat "$pricefile")"
+# === Update-Durchführung ===
+if [ -n "$updateme" ]; then
+	updateprice
+	# rate.sx liefert Fehlertexte mit HTTP 200 - Inhalt prüfen, kein Blindflug
+	if [ -f "$rawfile" ] && ! isnum "$(cat "$rawfile")"; then
+		echo "sb-price: Fehler: rate.sx lieferte keinen gültigen Preis: $(cat "$rawfile")" >&2
+		rm -f "$rawfile" "$chartfile"
+	fi
+fi
+if [ -n "$updatefxme" ]; then
+	updatefx
+	if [ -f "$fxfile" ] && ! isnum "$(cat "$fxfile")"; then
+		echo "sb-price: Fehler: frankfurter.dev lieferte keinen gültigen Wechselkurs" >&2
+		rm -f "$fxfile"
+	fi
+fi
 
-# Setze das LC_NUMERIC-Format für printf
+# === Preisermittlung und Umrechnung ===
+# Setze das LC_NUMERIC-Format für printf/awk
 LC_NUMERIC=C
 
-# Formatiere und zeige Preis an
-if [ -f "$pricefile" ]; then
-	price="$(cat "$pricefile")"
-
-	# Formatiere Preis: maximal 4 Ziffern gesamt
-	formatted="$(awk -v p="$price" '
-	BEGIN {
-		integer_part = int(p)
-		decimal_part = (p - integer_part) * 100
-
-		# Wenn integer_part >= 10000 (5+ Stellen), zeige in K
-		if (integer_part >= 10000) {
-			kilo = p / 1000
-			printf "%.1fK", kilo
-		} else if (integer_part >= 1000) {
-			# 4 Stellen: zeige nur Ganzzahl (z.B. 3764 statt 3764,46)
-			printf "%\047d", integer_part
-		} else if (integer_part >= 100) {
-			# 3 Stellen: zeige 1 Dezimalstelle (z.B. 263.1)
-			printf "%.1f", p
-		} else if (integer_part >= 10) {
-			# 2 Stellen: zeige 2 Dezimalstellen (z.B. 26.31)
-			printf "%.2f", p
-		} else {
-			# 1 Stelle: zeige 3 Dezimalstellen (z.B. 1.234)
-			printf "%.3f", p
-		}
-	}')"
-
-	printf "%s%s%s\n" "$icon " "$formatted" "$symb"
+if [ ! -f "$rawfile" ] || ! isnum "$(cat "$rawfile")"; then
+	echo "sb-price: Fehler: Kein gültiger Preis-Cache für $target ($rawfile)" >&2
+	exit 1
 fi
+
+if [ "$denom" = "$fetchdenom" ]; then
+	# Keine Umrechnung nötig (usd-usd, btc-btc)
+	price="$(cat "$rawfile")"
+else
+	# Umrechnung USD -> Zielwährung mit EZB-Referenzkurs
+	if [ ! -f "$fxfile" ] || ! isnum "$(cat "$fxfile")"; then
+		echo "sb-price: Fehler: Kein gültiger Wechselkurs-Cache USD->$denom ($fxfile)" >&2
+		exit 1
+	fi
+	price="$(awk -v p="$(cat "$rawfile")" -v f="$(cat "$fxfile")" 'BEGIN { printf "%.8f", p * f }')"
+fi
+
+# === Benachrichtigungen nach erfolgreicher Preisermittlung ===
+if [ -n "$showupdate" ]; then
+	notify-send "$icon Update abgeschlossen." "$name Preis ist jetzt $symb$price"
+fi
+if [ -n "$showtooltip" ]; then
+	uptime="$(date -r "$rawfile" '+%D at %T' | sed "s|$(date '+%D')|Heute|")"
+	notify-send "$icon $name Modul" "\- <b>Exakter Preis: $symb$price</b>
+- M-Klick für Preisverlauf (in $fetchdenom)
+- L-Klick zum Aktualisieren
+- Zeigt 󰋚 während der Aktualisierung
+- <b>Letzte Aktualisierung:
+    $uptime</b>"
+fi
+
+# === Formatierung und Ausgabe ===
+# Formatiere Preis: maximal 4 Ziffern gesamt
+formatted="$(awk -v p="$price" '
+BEGIN {
+	integer_part = int(p)
+
+	# Wenn integer_part >= 10000 (5+ Stellen), zeige in K
+	if (integer_part >= 10000) {
+		kilo = p / 1000
+		printf "%.1fK", kilo
+	} else if (integer_part >= 1000) {
+		# 4 Stellen: zeige nur Ganzzahl (z.B. 3764 statt 3764,46)
+		printf "%\047d", integer_part
+	} else if (integer_part >= 100) {
+		# 3 Stellen: zeige 1 Dezimalstelle (z.B. 263.1)
+		printf "%.1f", p
+	} else if (integer_part >= 10) {
+		# 2 Stellen: zeige 2 Dezimalstellen (z.B. 26.31)
+		printf "%.2f", p
+	} else {
+		# 1 Stelle: zeige 3 Dezimalstellen (z.B. 1.234)
+		printf "%.3f", p
+	}
+}')"
+
+printf "%s%s%s\n" "$icon" "$formatted" "$symb"

@@ -125,3 +125,4 @@ alias talk='env \
 alias chat='env \
   MOZ_WEBRTC_AUTO_GAIN_CONTROL=0 \
   firefox --new-window --kiosk "https://chat.linux-talk.org/" 2>/dev/null'
+alias oc='opencode --standalone'

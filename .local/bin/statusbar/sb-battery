@@ -308,9 +308,9 @@ Tag (${BRIGHTNESS_DAY_START}-${BRIGHTNESS_SUNSET}): ${BRIGHTNESS_DAY}%
 Nacht (${BRIGHTNESS_NIGHT_START}-${BRIGHTNESS_SUNRISE}): ${BRIGHTNESS_NIGHT}%
 
 󱕒 Steuerung:
-L-󰍽 Auto-Helligkeit ein/aus
-M-󰍽 Zurücksetzen (${BRIGHTNESS_DEFAULT}%)
-R-󰍽 Diese Infobox
+L󰍽 Auto-Helligkeit ein/aus
+M󰍽 Zurücksetzen (${BRIGHTNESS_DEFAULT}%)
+R󰍽 Diese Infobox
 󰍽 Helligkeit ±${BRIGHTNESS_STEP}% (deaktiviert Auto)" ;;
     4) adjust_brightness inc; pkill -RTMIN+22 dwmblocks ;;
     5) adjust_brightness dec; pkill -RTMIN+22 dwmblocks ;;
@@ -338,7 +338,7 @@ if [ "$battery_count" -gt 0 ]; then
     fi
 
     # Warnsymbol und kritische Benachrichtigung, wenn Akkuladung <= 10%
-    if [ "$overall_capacity" -le 3 ]; then
+    if [ "$overall_capacity" -le 5 ]; then
         warn=" "
         notify-send -u critical "Kritische Batterieladung" "Akkuladung bei ${overall_capacity}%!"
     else
@@ -348,7 +348,7 @@ else
     # Keine Batterie vorhanden (z. B. Desktop-PC)
     overall_capacity=""
     symbol="󰚥"  # Stecker-Symbol für Dauerstrom
-    warn=""
+    warn=""
 fi
 
 # Wende Auto-Helligkeit an (bei jedem Statusbar-Update)
@@ -356,9 +356,9 @@ apply_auto_brightness
 
 # Auto-Brightness-Symbol (Zusatz zum Batterie/Strom-Icon)
 if [ -f "$AUTO_FILE" ]; then
-    auto_symbol="󰖨 "  # 󰖨 Auto-Modus
+    auto_symbol="󰖙"  # 󰖙 󰖨 Auto-Modus
 else
-    auto_symbol=" "  #  Manueller Modus
+    auto_symbol="󱓤"  # 󱓤  Manueller Modus
 fi
 
 output="$auto_symbol$symbol$warn"

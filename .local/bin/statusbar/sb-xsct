@@ -172,16 +172,16 @@ show_status() {
             apply_temp "$new_temp"
             current_temp=$new_temp
         fi
-
-        echo ""  # Auto-Icon
+#  . 
+        echo ""  # Auto-Icon
     else
         # Manueller Modus: Icon nach Temperatur
         if [ "$current_temp" -le 3500 ]; then
-            echo ""  # Warm
+            echo ""  # Warm
         elif [ "$current_temp" -le 5500 ]; then
-            echo ""  # Mittel
+            echo ""  # Mittel
         else
-            echo ""  # Kalt
+            echo ""  # Kalt
         fi
     fi
 }

@@ -1,19 +1,9 @@
 #!/bin/bash
+# Gesamtskript überarbeiten... ich überlege noch wie
 ## 2025-03-07 SARBS
 # Abhängigkeiten: GNU Coreutils (cat, chmod, cp, head, mkdir, mktemp, mv, sleep), curl, jq
 # youtube_stats - Holt YouTube-Kanalstatistiken und alle Videostatistiken via
 # Shell-Skript und curl und js
-# Cronjob erstellen:
-#
-# crontab -e
-# Stündlich
-# 0 * * * * $HOME/.local/bin/yt-stats > /dev/null 2>&1
-# 0:00, 6:00, 12:00 und 18:00 Uhr...
-# 0 */6 * * * $HOME/.local/bin/yt-stats > /dev/null 2>&1
-# täglich (jeden Tag um 3:00 Uhr nachts aus)
-# 0 3 * * * $HOME/.local/bin/yt-stats > /dev/null 2>&1
-#
-# estelle eine
 
 # === KONFIGURATIONSVERZEICHNIS ===
 CONFIG_DIR="$HOME/.local/share/yt"
@@ -27,6 +17,7 @@ read_config() {
     mkdir -p "$CONFIG_DIR"
 
     # API Key lesen
+    # TODO mit pass auslesen youtube-api
     if [ -f "$CONFIG_DIR/api_key" ]; then
         API_KEY=$(cat "$CONFIG_DIR/api_key")
     else
@@ -36,6 +27,7 @@ read_config() {
     fi
 
     # Channel ID lesen
+    # TODO mit pass auslesen youtube-channel_id
     if [ -f "$CONFIG_DIR/channel_id" ]; then
         CHANNEL_ID=$(cat "$CONFIG_DIR/channel_id")
     else
@@ -49,7 +41,7 @@ read_config() {
         source "$CONFIG_DIR/config"
     fi
 
-    # Validierung
+    # Validierung TODO vozu brauchen wir die? überdenken...
     if [ -z "$API_KEY" ] || [ "$API_KEY" = "hier einfügen" ]; then
         echo "Fehler: Bitte gültigen API Key in $CONFIG_DIR/api_key eintragen"
         exit 1
@@ -84,6 +76,7 @@ setup_config() {
     mkdir -p "$CONFIG_DIR"
 
     # API Key Setup
+    # TODO aus pass rausziehen
     if [ ! -f "$CONFIG_DIR/api_key" ]; then
         echo -n "Bitte YouTube API Key eingeben: "
         read -r api_key_input
@@ -95,6 +88,7 @@ setup_config() {
     fi
 
     # Channel ID Setup
+    # TODO aus pass entnehmen
     if [ ! -f "$CONFIG_DIR/channel_id" ]; then
         echo -n "Bitte YouTube Channel ID eingeben: "
         read -r channel_id_input

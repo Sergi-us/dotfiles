@@ -3,11 +3,11 @@
 # Dokumente zu Paperless archivieren mit Pfad-Umbenennung
 # Wandelt Verzeichnisstruktur in Dateinamen um:
 #   ebene1/ebene2/Dokument.pdf → ebene1-ebene2-Dokument.pdf
-# Überträgt flach via rsync über SSH, löscht nur erfolgreiche Dateien
+# Überträgt flach via rsync über SSH, löscht nur erfolgreich übertragene Dateien
 
 # === Konfiguration ===
-SSH_HOST="archivar-sergi"
-DEST_DIR="/var/paperless/consume/"
+SSH_HOST="paperless"
+DEST_DIR="/opt/paperless_data/consume/"
 CLEANUP_EMPTY_DIRS="${CLEANUP_EMPTY_DIRS:-1}"
 NOTIFICATION_ID=31337
 

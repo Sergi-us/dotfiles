@@ -1,28 +1,33 @@
 #!/bin/sh
-## 2025-04-01 SARBS
+## 2026-10-31 SARBS
 # Abhängigkeiten: GNU Coreutils (cut, sleep, tr), bluetoothctl, info, notify-send, pkill, rfkill, setsid
 
 # Signalnummer für dwmblocks-Aktualisierung (muss mit config.h übereinstimmen)
 SIG=18
 
 # Symbole (Nerd Font) – bei Bedarf anpassen
-ICON_ON="󰂱"
+ICON_ON=""
 ICON_OFF="󰂲"
+ICON_CONNECT="󰂱"
 
-# bluetoothctl-Abfrage über stdin (direkte Argumente unzuverlässig)
-btctl() { echo "$1" | bluetoothctl 2>/dev/null; }
+# dwmblocks anweisen, alle Blöcke neu zu laden
+refresh() { pkill -RTMIN+$SIG dwmblocks; }
+
+# bluetoothctl-Abfrage mit direkten Argumenten (nicht-interaktiv, ohne stdin-Race)
+# shellcheck disable=SC2086 # $1 wird bewusst in Wörter geteilt ("power off" -> power off)
+btctl() { bluetoothctl $1; }
 
 bt_powered() { btctl "show" | grep -F -q "Powered: yes"; }
 
 bt_toggle() {
 	if bt_powered; then
-		btctl "power off"
+		# Monitor-Ausgabe nach stderr: stdout wird von dwmblocks als Blocktext gelesen
+		btctl "power off" >&2
 	else
 		rfkill list bluetooth | grep -F -q 'blocked: yes' &&
 			rfkill unblock bluetooth && sleep 0.5
-		btctl "power on"
+		btctl "power on" >&2
 	fi
-	pkill -RTMIN+$SIG dwmblocks 2>/dev/null
 }
 
 # Verbundene Geräte mit Batteriestand auflisten
@@ -46,19 +51,40 @@ bt_devices() {
 	printf '%b\n' "$out"
 }
 
-icon() { bt_powered && echo "$ICON_ON" || echo "$ICON_OFF"; }
+# Prüft, ob mindestens ein gekoppeltes Gerät verbunden ist
+bt_connected() {
+	bt_powered || return 1
+
+	paired=$(btctl "devices Paired" | grep -F Device | cut -d ' ' -f 2)
+	for dev in $paired; do
+		btctl "info $dev" | grep -F -q "Connected: yes" && return 0
+	done
+	return 1
+}
+
+icon() {
+	if ! bt_powered; then
+		echo "$ICON_OFF"
+	elif bt_connected; then
+		echo "$ICON_CONNECT"
+	else
+		echo "$ICON_ON"
+	fi
+}
 
 case $BLOCK_BUTTON in
-	1) setsid -f "$TERMINAL" -e bluetui
-	   pkill -RTMIN+$SIG dwmblocks 2>/dev/null ;;
+	1) setsid -f "$TERMINAL" -e bluetui ;;
 	2) bt_toggle ;;
 	3) notify-send "$(icon) Bluetooth Modul" "\
 $(bt_devices)
 
-- L 󰍽 bluetui (Bluetooth-Manager).
-- M 󰍽 Bluetooth Ein/Aus.
-- R 󰍽 Diese Meldung anzeigen." ;;
+- L󰍽 bluetui (Bluetooth-Manager).
+- M󰍽 Bluetooth Ein/Aus.
+- R󰍽 Diese Meldung anzeigen." ;;
 	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
 esac
+
+# Jeder Mausklick aktualisiert die Statusleiste
+[ -n "$BLOCK_BUTTON" ] && refresh
 
 icon

@@ -1,6 +1,6 @@
 # SARBS lf-Einstellungen
-## 2025-07-26   SARBS
-## 2025-01-08   funktion für Bildkomprimierung hinzugefügt (bild-80-komprimieren) benötigt 'imagemagick' Trigger 'Pk'
+## 2026-10-18	SARBS
+## 2025-01-08	funktion für Bildkomprimierung hinzugefügt (bild-80-komprimieren) benötigt 'imagemagick' Trigger 'Pk'
 
 # Zwischenablage-Einfügen: Erledigt via clipctl (Yi = clip-paste, Yp = file-paste)
 # TODO in mimeopen <o> *.webm hinzufügen
@@ -18,6 +18,29 @@
 #    das die Umgebung für ueberzug erstellt. Dieser Befehl kann in Ihrer shellrc
 #    als Alias gesetzt werden (`alias lf="lfub") oder, wenn er an eine Taste gebunden ist,
 #    sollte er direkt anstelle des normalen lf aufgerufen werden.
+
+## 2026-10-18 Tag fzf integration DEV-
+map gf fzf-tags
+cmd fzf-tags ${{
+    TAGFILE="$HOME/.local/share/lf/tags"
+    [ ! -f "$TAGFILE" ] && exit 0
+
+    # FZF aufrufen: Zeigt den Pfad und in eckigen Klammern den Tag an
+    chosen=$(awk -F: '{print $1 "  [" $2 "]"}' "$TAGFILE" | fzf --prompt="Tagged > " --height=100% --layout=reverse)
+    [ -z "$chosen" ] && exit 0
+
+    # Den reinen Pfad extrahieren (alles vor den letzten Klammern)
+    path=$(echo "$chosen" | sed 's/  \[[^]]*\]$//')
+
+    if [ -d "$path" ]; then
+        lf -remote "send $id cd \"$path\""
+    elif [ -f "$path" ]; then
+        dir=$(dirname "$path")
+        lf -remote "send $id cd \"$dir\""
+        lf -remote "send $id select \"$path\""
+    fi
+}}
+
 
 
 # ==== Git Integration ====
@@ -601,8 +624,8 @@ cmd Film-ins-Archiv ${{
 	set -f
 
 	# Konfiguration
-	SSH_HOST="archivar-sergi"
-	DEST_DIR="/mnt/Filme/consume/"
+	SSH_HOST="proxmox"
+	DEST_DIR="/mnt/filme/consume/"
 
 	# Prüfen ob SSH-Host erreichbar ist
 	if ! ssh -o ConnectTimeout=5 -o BatchMode=yes "$SSH_HOST" true 2>/dev/null; then
@@ -782,6 +805,8 @@ map Z zi
 
 # === Dateioperationen ===
 map D delete				# <D> Löschen                (delete)
+map SD sudo-loeschen			# <SD> Löschen mit sudo (fremder Besitz)
+map SB zeige-Besitz			# <SB> Besitzer der Auswahl anzeigen
 map E extract				# <E> Archiv extrahieren     (extract)
 map C copyto				# <C> Kopieren nach...       (copy)
 map M moveto				# <M> Verschieben nach...    (move)

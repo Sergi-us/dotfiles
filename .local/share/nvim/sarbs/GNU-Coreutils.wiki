@@ -1,3 +1,8 @@
+ = Nutzer =
+
+useradd sergi
+chmod
+
  = find und chmod =
 
 {{{
@@ -25,8 +30,10 @@ chmod: Wendet die angegebenen Rechte an.
  = find und chown =
 
 {{{
-find /pfad/zum/verzeichnis -exec chown $USER:wheel {} \;
-find /pfad/zum/verzeichnis -exec chown $USER:wheel {} +
+find /pfad/zum/verzeichnis -exec chown sergi:wheel {} \;
+sudo find . -mindepth 4 -type d -exec chown sergi:wheel {} \;
+sudo find . -mindepth 4 -type f -exec chown sergi:wheel {} \;
+find /pfad/zum/verzeichnis -exec chown sergi:wheel {} +
 }}}
 
 Unterschied von + und \; Das + bewirkt, dass find mehrere Dateinamen gesammelt

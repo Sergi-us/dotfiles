@@ -1,9 +1,7 @@
 #!/bin/sh
 ## 2025-03-27 SARBS
 # Abhängigkeiten: awk, dunstify, notify-send, pactl, pkill, setsid, wpctl
-
 # TODO Standard widergabegerät wird noch nicht angezeigt
-
 # Konfiguration
 # Auf "true" setzen, um die Prozentanzeige auszublenden
 HIDE_PERCENTAGE="true"
@@ -36,19 +34,34 @@ get_volume_info() {
 
 # Funktion zur Icon-Bestimmung
 # Setzt globale Variable: icon
+#
 get_icon() {
     if [ "$muted" = "yes" ]; then
-        icon="󰖁"
+        icon=""
     elif [ "$vol" -ge 70 ]; then
-        icon="󰕾"
+        icon=""
     elif [ "$vol" -ge 30 ]; then
-        icon="󰖀"
+        icon=""
     elif [ "$vol" -ge 1 ]; then
-        icon="󰕿"
+        icon=""
     else
-        icon="󰝟"
+        icon=""
     fi
 }
+
+##  get_icon() {
+##      if [ "$muted" = "yes" ]; then
+##          icon="󰖁"
+##      elif [ "$vol" -ge 70 ]; then
+##          icon="󰕾"
+##      elif [ "$vol" -ge 30 ]; then
+##          icon="󰖀"
+##      elif [ "$vol" -ge 1 ]; then
+##          icon="󰕿"
+##      else
+##          icon="󰝟"
+##      fi
+##  }
 
 # Prüfe ob das Skript durch Signal 55 (von DWM) aufgerufen wurde
 if [ "$1" = "55" ]; then

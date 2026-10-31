@@ -1,11 +1,10 @@
 #!/bin/sh
 ## 2025-06-13 SARBS
 # Abhängigkeiten: GNU Coreutils (cat, numfmt, sum), notify-send, setsid, su
+# Modul, das Netzwerkverkehr anzeigt. Zeigt an, wie viele Daten empfangen wurden
+# (RX) oder übertragen (TX) seit dem vorherigen Zeitpunkt dieses Skripts. Wenn
+# also jede Sekunde laufen, gibt Netzwerk-Verkehr pro Sekunde.
 ## Angepasst: Zeigt Traffic nur bei aktiver Netzwerkverbindung (Hardware-Check)
-
-# Module showing network traffic. Shows how much data has been received (RX) or
-# transmitted (TX) since the previous time this script ran. So if run every
-# second, gives network traffic per second.
 
 case $BLOCK_BUTTON in
 	1) setsid -f "$TERMINAL" -e bmon ;;
@@ -20,16 +19,13 @@ check_network() {
     for iface in /sys/class/net/*; do
         [ ! -e "$iface" ] && continue
         iface_name="${iface##*/}"
-
         # Überspringe loopback
         [ "$iface_name" = "lo" ] && continue
-
         # Prüfe ob Interface aktiv ist
         if [ "$(cat "$iface/operstate" 2>/dev/null)" = 'up' ]; then
             return 0  # Interface ist verbunden
         fi
     done
-
     # Keine aktive Verbindung gefunden
     return 1
 }
@@ -51,7 +47,7 @@ if check_network; then
     # Verbunden - zeige Traffic für alle aktiven Interfaces (außer loopback)
     rx=$(update /sys/class/net/[!l]*/statistics/rx_bytes)
     tx=$(update /sys/class/net/[!l]*/statistics/tx_bytes)
-    printf "%4sB %4sB" $(numfmt --to=iec $rx $tx)
+    printf "%4sB%4sB" $(numfmt --to=iec $rx $tx)
 else
     # Offline - zeige Offline-Symbol
     printf " " # Nerd Font Symbol für "Offline"

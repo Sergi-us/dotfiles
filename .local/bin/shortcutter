@@ -1,0 +1,210 @@
+#!/bin/sh
+## 2026-10-17 SARBS
+# Alternative: #!/bin/zsh (für komfortableres Array-Handling)
+# Abhängigkeiten: ffmpeg, bc, mktemp
+
+# === Konfiguration ===
+START_OFFSET_MS=-500    # Zeitvorgabe für Schnittstart (ms), experimentell anpassen
+END_OFFSET_MS=500      # Zeitvorgabe für Schnittende (ms), experimentell anpassen
+
+# === Globale Variablen ===
+temp_dir=""
+
+# === Funktionen ===
+
+# Cleanup bei Abbruch oder Programmende
+cleanup() {
+    if [ -n "$temp_dir" ] && [ -d "$temp_dir" ]; then
+        rm -rf "$temp_dir"
+    fi
+}
+
+# Hauptvideo finden (erwartet genau 1 *.mp4 im Verzeichnis)
+find_video() {
+    count=0
+    video=""
+    for f in *.mp4; do
+        [ -f "$f" ] || continue
+        count=$((count + 1))
+        video="$f"
+    done
+    if [ "$count" -eq 0 ]; then
+        echo "Keine .mp4 Datei im aktuellen Verzeichnis gefunden" >&2
+        exit 1
+    fi
+    if [ "$count" -gt 1 ]; then
+        echo "Mehr als eine .mp4 Datei gefunden, bitte nur eine im Verzeichnis lassen" >&2
+        exit 1
+    fi
+    echo "$video"
+}
+
+# Zeitstempel konvertieren: HH:MM:SS.mmm → Millisekunden
+time_to_ms() {
+    time="$1"
+    hours=$(echo "$time" | cut -d: -f1)
+    mins=$(echo "$time" | cut -d: -f2)
+    secs_ms=$(echo "$time" | cut -d: -f3)
+    secs=$(echo "$secs_ms" | cut -d. -f1)
+    ms=$(echo "$secs_ms" | cut -d. -f2)
+
+    # Führende Nullen entfernen (sonst Oktal-Interpretation)
+    hours=$(expr "$hours" + 0)
+    mins=$(expr "$mins" + 0)
+    secs=$(expr "$secs" + 0)
+    ms=$(expr "$ms" + 0)
+
+    total_ms=$(( (hours * 3600 + mins * 60 + secs) * 1000 + ms ))
+    echo "$total_ms"
+}
+
+# Millisekunden → HH:MM:SS.mmm
+ms_to_time() {
+    ms="$1"
+    total_secs=$((ms / 1000))
+    ms_part=$((ms % 1000))
+
+    hours=$((total_secs / 3600))
+    mins=$(( (total_secs % 3600) / 60 ))
+    secs=$((total_secs % 60))
+
+    printf "%02d:%02d:%02d.%03d" "$hours" "$mins" "$secs" "$ms_part"
+}
+
+# Offset auf Zeitstempel anwenden
+apply_offset() {
+    time="$1"
+    offset="$2"
+
+    ms=$(time_to_ms "$time")
+    new_ms=$((ms + offset))
+
+    # Negative Zeiten verhindern
+    if [ "$new_ms" -lt 0 ]; then
+        new_ms=0
+    fi
+
+    ms_to_time "$new_ms"
+}
+
+# VTT parsen und Zeitstempel in temporäre Datei schreiben
+parse_vtt() {
+    vtt_file="$1"
+    temp_timestamps="$2"
+
+    # Lese VTT und extrahiere Zeitstempelblöcke
+    # Format: HH:MM:SS.mmm --> HH:MM:SS.mmm
+    grep -E '^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} --> [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$' "$vtt_file" | \
+    while read -r line; do
+        start=$(echo "$line" | awk '{print $1}')
+        end=$(echo "$line" | awk '{print $3}')
+
+        # Offsets anwenden
+        start_adj=$(apply_offset "$start" "$START_OFFSET_MS")
+        end_adj=$(apply_offset "$end" "$END_OFFSET_MS")
+
+        echo "$start_adj $end_adj" >> "$temp_timestamps"
+    done
+}
+
+# Einzelnes Short verarbeiten
+process_short() {
+    vtt_file="$1"
+    video="$2"
+
+    # Ausgabename: short-name.vtt → short-name.mp4
+    output="${vtt_file%.vtt}.mp4"
+
+    echo "Verarbeite: $vtt_file → $output"
+
+    # Temporäre Dateien für dieses Short
+    temp_timestamps="$temp_dir/timestamps.txt"
+    temp_list="$temp_dir/list.txt"
+
+    # Leere temporäre Dateien
+    > "$temp_timestamps"
+    > "$temp_list"
+
+    # Zeitstempel parsen
+    parse_vtt "$vtt_file" "$temp_timestamps"
+
+    # Prüfe ob Zeitstempel gefunden wurden
+    if [ ! -s "$temp_timestamps" ]; then
+        echo "  Keine Zeitstempel gefunden, übersprungen"
+        return 1
+    fi
+
+    # Segmente extrahieren
+    segment_count=0
+    while read -r start end; do
+        segment_count=$((segment_count + 1))
+        segment_file=$(printf "%s/segment_%03d.mp4" "$temp_dir" "$segment_count")
+
+        # Berechne Dauer in Sekunden (Float)
+        start_ms=$(time_to_ms "$start")
+        end_ms=$(time_to_ms "$end")
+        duration_ms=$((end_ms - start_ms))
+        duration_secs=$(echo "scale=3; $duration_ms / 1000" | bc)
+
+        # Segment extrahieren mit stream copy
+        ffmpeg -y -ss "$start" -i "$video" -t "$duration_secs" -c copy "$segment_file" 2>> "$temp_dir/ffmpeg_errors.log" || {
+            echo "  Fehler beim Extrahieren von Segment $segment_count ($start → $end)"
+            return 1
+        }
+
+        echo "file '$segment_file'" >> "$temp_list"
+    done < "$temp_timestamps"
+
+    # Segmente zusammenfügen
+    if [ "$segment_count" -eq 1 ]; then
+        # Nur ein Segment, direkt kopieren
+        cp "$temp_dir/segment_001.mp4" "$output"
+    else
+        # Concat demuxer für mehrere Segmente (-safe 0 für Pfade in /tmp)
+        ffmpeg -y -f concat -safe 0 -i "$temp_list" -c copy "$output" 2>> "$temp_dir/ffmpeg_errors.log" || {
+            echo "  Fehler beim Zusammenfügen von $segment_count Segmenten"
+            return 1
+        }
+    fi
+
+    echo "  Fertig ($segment_count Segment(e))"
+    return 0
+}
+
+# === Hauptprogramm ===
+trap cleanup EXIT INT TERM
+
+# Temporäres Verzeichnis erstellen
+temp_dir=$(mktemp -d)
+
+# Hauptvideo finden
+video=$(find_video)
+echo "Hauptvideo: $video"
+echo ""
+
+# Zähler für Zusammenfassung
+total=0
+success=0
+failed=0
+
+# Alle short-*.vtt Dateien verarbeiten
+for vtt in short-*.vtt; do
+    [ -f "$vtt" ] || continue
+    total=$((total + 1))
+
+    if process_short "$vtt" "$video"; then
+        success=$((success + 1))
+    else
+        failed=$((failed + 1))
+    fi
+
+    echo ""
+done
+
+# Zusammenfassung
+echo "=== Zusammenfassung ==="
+echo "Verarbeitet: $total"
+echo "Erfolgreich: $success"
+echo "Fehlgeschlagen: $failed"
+
+# Cleanup erfolgt durch trap

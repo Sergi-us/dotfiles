@@ -4,13 +4,23 @@
 
 # Zeigt die Anzahl ungelesener E-Mails und ein Symbol je nach Status
 # Geschlossener Briefumschlag wenn keine ungelesenen Mails, geöffneter mit Anzahl wenn ungelesene vorhanden
+# Läuft ein Mail-Sync (mbsync), ersetzt das Update-Symbol den Briefumschlag, die Anzahl folgt dahinter
 # Bei Klick wird `neomutt` geöffnet, Rechtsklick zeigt detaillierte Mailbox-Informationen
+
+# Variablen / Konfiguration / Icons
+closed_icon=""
+open_icon=""
+update_icon=""
+
+# Temporäre schnelle Aktualisierung der Statusleiste während des Mail-Syncs
+# Aktualisiert wird im Sekundentakt (hart codiert), damit das update_icon kurze Syncs nicht verpasst
+sync_duration=60  # Gesamtdauer der schnellen Aktualisierung in Sekunden
 
 case $BLOCK_BUTTON in
 	1) setsid -f mailsync >/dev/null; notify-send "Mails werden aktualisiert"; pkill -RTMIN+20 "${STATUSBAR:-dwmblocks}"
 		# Temporäre häufige Aktualisierung während Mail-Sync (im Hintergrund)
 		{
-			for i in $(seq 1 60); do  # 12 mal alle 5 Sekunden = 60 Sekunden
+			for i in $(seq 1 "$sync_duration"); do
 				sleep 1
 				pkill -RTMIN+20 "${STATUSBAR:-dwmblocks}"
 			done
@@ -48,18 +58,18 @@ mail_dir="${XDG_DATA_HOME:-$HOME/.local/share}/mail"
 # Anzahl ungelesener E-Mails ermitteln (alle Accounts zusammen)
 unread="$(find "$mail_dir"/*/[Ii][Nn][Bb][Oo][Xx]/new/* -type f 2>/dev/null | wc -l)"
 
-# Prüfen, ob mbsync läuft und entsprechendes Icon setzen
-pidof mbsync >/dev/null 2>&1 && sync_icon="󰁪"
-
-# Mail-Icons: geschlossener und geöffneter Briefumschlag
-closed_icon="󰇰 "
-open_icon="󰗯 "
-
-# Ausgabe mit entsprechendem Icon je nach Status
-if [ "$unread" = "0" ]; then
-    # Keine ungelesenen Mails: geschlossener Briefumschlag
-    [ -n "$sync_icon" ] && echo "$closed_icon$sync_icon" || echo "$closed_icon"
+# Icon wählen: update_icon während mbsync läuft, sonst Briefumschlag je nach Status
+if pidof mbsync >/dev/null; then
+	mail_icon="$update_icon"
+elif [ "$unread" = "0" ]; then
+	mail_icon="$closed_icon"
 else
-    # Ungelesene Mails: geöffneter Briefumschlag mit Anzahl
-    echo "$open_icon$unread$sync_icon"
+	mail_icon="$open_icon"
+fi
+
+# Ausgabe: Icon, gefolgt von der Anzahl ungelesener Mails (keine Zahl bei 0)
+if [ "$unread" = "0" ]; then
+	echo "$mail_icon"
+else
+	echo "$mail_icon$unread"
 fi
