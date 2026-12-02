@@ -2,13 +2,16 @@
 ## 2026-10-31 SARBS
 # Abhängigkeiten: GNU Coreutils (cut, sleep, tr), bluetoothctl, info, notify-send, pkill, rfkill, setsid
 
+# === KONFIGURATION ===
 # Signalnummer für dwmblocks-Aktualisierung (muss mit config.h übereinstimmen)
 SIG=18
 
 # Symbole (Nerd Font) – bei Bedarf anpassen
-ICON_ON=""
+ICON_ON=""
 ICON_OFF="󰂲"
 ICON_CONNECT="󰂱"
+# TODO ICON_AUDIO="󰂰" hinzufügen um zu visualisieren dass ein Audiodevice
+# angeschlossen ist
 
 # dwmblocks anweisen, alle Blöcke neu zu laden
 refresh() { pkill -RTMIN+$SIG dwmblocks; }

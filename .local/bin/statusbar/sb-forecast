@@ -1,11 +1,12 @@
 #!/bin/sh
-## 2025-11-16 SARBS
-# Abhängigkeiten: GNU Coreutils (cat, cut, date, head, sort, stat, timeout, tr), notify-send, sed, setsid
+## 2026-11-01 SARBS core DEV
+# Abhängigkeiten: GNU Coreutils (cat, cut, date, head, mv, rm, sort, stat, timeout, tr), curl, grep, less, notify-send, sed, setsid
 
 # SARBS Wettermodul
-# zeigt in der Statusleistte eine Mitteltemperatur aus Tages- höchst und Tiefstwerten
-# Rechtscklick zeigt die ersten 7 Zeilen aus lokalen dem Wetterreport an (Buggy)
-# Mittelcklick aktualisiert die Vorhersage
+# zeigt in der Statusleiste eine Mitteltemperatur aus Tageshöchst- und Tiefstwerten
+# Linksklick öffnet den lokalen Wetterreport in less
+# Mittelklick aktualisiert die Vorhersage (mit Fortschritts-/Ergebnis-Benachrichtigung)
+# Rechtsklick zeigt die Tageszusammenfassung als Benachrichtigung
 
 # Standort für Wettervorhersage (leer lassen für IP-basierte Ortung)
 # TODO IP-Ortung ist Buggy
@@ -17,9 +18,29 @@ url="${WTTRURL:-wttr.in}"
 weatherreport="${XDG_CACHE_HOME:-$HOME/.cache}/weatherreport"
 
 # Wettervorhersage von 'wttr.in' abrufen und lokal speichern.
+# DEV neuer Ansatz: Download in temporäre Datei, mv erst bei Erfolg.
+# Vorteile:
+# - curl -o statt '>'-Umleitung: ein fehlgeschlagener Abruf leert den Cache nicht
+# - [ -s "${tmp}" ]: auch leere Antworten (z.B. HTTP 503 von wttr.in) gelten als Fehler
+# - 10s statt 2s Timeout: wttr.in antwortet oft langsam, 2s schlugen häufig fehl
+# - return 1 statt exit 1: der Aufrufer kann auf die gecachte Vorhersage zurückfallen,
+#   das Modul bleibt in dwmblocks-async sichtbar (exit 1 ohne Ausgabe leert den Block!)
+# DEV alter Ansatz - auskommentiert erhalten ( '>' leerte den Cache schon vor dem
+# Download, 'exit 1' beendete das Skript ohne Ausgabe; dwmblocks-async blendete
+# das Modul daraufhin aus und es kam erst nach bis zu 5 h wieder):
+# getforecast() {
+# 	location="${LOCATION}"
+# 	timeout --signal=1 2s curl -sf "${url}/${location}" > "${weatherreport}" || exit 1
+# }
 getforecast() {
-	location="${LOCATION}"
-	timeout --signal=1 2s curl -sf "$url/$location" > "$weatherreport" || exit 1
+	tmp="${weatherreport}.tmp"
+	if timeout --signal=1 10s curl -sf -o "${tmp}" "${url}/${LOCATION}" && [ -s "${tmp}" ]; then
+		mv "${tmp}" "${weatherreport}"
+	else
+		rm -f "${tmp}"
+		echo "sb-forecast: Abruf der Vorhersage von ${url} fehlgeschlagen" >&2
+		return 1
+	fi
 }
 
 # Vorhersage soll nur einmal täglich aktualisiert werden.
@@ -43,13 +64,33 @@ getdailyhighlow() {
 		sed -e 1b -e '$!d'                  # Erste und letzte Zeile extrahieren
 }
 
-readfile() { weatherdata="$(cat "$weatherreport")" ;}
+# DEV neuer Ansatz: Cache-Datei einlesen, bei fehlenden Daten mit Meldung abbrechen.
+# Ein stiller Default (z.B. 0 Grad) würde den Fehler unsichtbar weiterschleppen.
+# DEV alter Ansatz - auskommentiert erhalten (las leere Datei kommentarlos ein):
+# readfile() { weatherdata="$(cat "$weatherreport")" ;}
+readfile() {
+	if [ ! -s "${weatherreport}" ]; then
+		echo "sb-forecast: keine Vorhersage verfügbar - ${weatherreport} ist leer" >&2
+		exit 1
+	fi
+	weatherdata="$(cat "${weatherreport}")"
+}
 
 showweather() {
 	readfile
 	temps=$(getdailyhighlow | tr '\n' ' ')
 	low=$(echo $temps | cut -d' ' -f1)
 	high=$(echo $temps | cut -d' ' -f2)
+	# DEV Wächter: fehlende oder nicht numerische Temperaturen melden (z.B. bei
+	# verstümmeltem Report) statt eine falsche Mitteltemperatur anzuzeigen
+	for t in "${low}" "${high}"; do
+		case ${t} in
+			"" | *[!0-9-]*)
+				echo "sb-forecast: Temperaturen nicht lesbar (Tief='${low}' Hoch='${high}')" >&2
+				exit 1
+				;;
+		esac
+	done
 	avg=$(( (low + high) / 2 ))
 	printf "%s󰔄\n" "$avg"
 }
@@ -75,13 +116,66 @@ showtodayforecast() {
 ☔ Niederschlag: ${precip:-0%}"
 }
 
-case $BLOCK_BUTTON in
-	1) setsid -f "$TERMINAL" -e less -Sf "$weatherreport" ;;
-	2) getforecast && showweather ;;
-	3) showtodayforecast ;;
-	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
-esac
+# DEV neuer Ansatz: erst Abruf, dann Button-Aktion, dann genau ein showweather.
+# - Mittelklick erzwingt den Abruf; schlägt er fehl, fällt showweather auf den
+#   Cache zurück und das Modul bleibt sichtbar
+# - alle anderen Läufe aktualisieren nur, wenn der Cache veraltet ist
+# - showweather läuft immer zuletzt: bei exit 0 gibt es stets eine Ausgabe
+#   (dwmblocks-async liest bei leerer Pipe einen uninitialisierten Buffer!)
+# DEV alter Ansatz - auskommentiert erhalten (case zuerst, danach gemeinsamer
+# Tages-Check: bei Mittelklick lief showweather doppelt, und das 'exit 1' aus
+# getforecast beendete alles ohne Ausgabe):
+# case $BLOCK_BUTTON in
+# 	1) setsid -f "$TERMINAL" -e less -RSf "$weatherreport" ;;
+# 	2) getforecast && showweather ;;
+# 	3) showtodayforecast ;;
+# 	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+# esac
+# checkforecast || getforecast
+# showweather
+# DEV neu (2026-11-01): Benachrichtigungen bei manueller Aktualisierung, damit der
+# Nutzer während des Abrufs (dauert bis zu 10s) eine Rückmeldung bekommt.
+# Bewusst nur im Mittelklick-Zweig: die periodische Hintergrund-Aktualisierung
+# (alle 5h bzw. bei veraltetem Cache) soll nicht ungefragt Benachrichtigungen öffnen.
+# Feste Ersetzungs-ID: die Ergebnis-Meldung ersetzt die "wird aktualisiert"-Meldung
+# (notify-send -r, von dunst unterstützt) statt eine zweite Meldung zu öffnen.
+# Nachteil der festen ID: bei zwei parallelen Aktualisierungen würden sie sich
+# gegenseitig ersetzen - für ein Statusleisten-Modul mit einem Kindprozess pro
+# Block (dwmblocks-async fork_pid-Schutz) unkritisch.
+notify_id=8212
 
-checkforecast || getforecast
+notify_updating() {
+	notify-send -u low -r "${notify_id}" "🌦 Wetter wird aktualisiert…" "Rufe die Vorhersage von ${url} ab"
+}
+
+notify_updated() {
+	notify-send -u low -r "${notify_id}" "✅ Wetter aktualisiert" "Die Vorhersage wurde erneuert"
+}
+
+notify_update_failed() {
+	if [ -s "${weatherreport}" ]; then
+		notify-send -u normal -r "${notify_id}" "⚠️ Wetter-Aktualisierung fehlgeschlagen" "Zeige weiterhin die gecachte Vorhersage"
+	else
+		notify-send -u normal -r "${notify_id}" "⚠️ Wetter-Aktualisierung fehlgeschlagen" "Weder Abruf noch Cache verfügbar - keine Wetterdaten"
+	fi
+}
+
+if [ "${BLOCK_BUTTON:-0}" = 2 ]; then
+	notify_updating
+	if getforecast; then
+		notify_updated
+	else
+		notify_update_failed
+	fi
+else
+	checkforecast || getforecast
+fi
+
+case ${BLOCK_BUTTON} in
+	# -R: ANSI-Farbsequenzen des Reports rendern statt sie als ESC-Codes anzuzeigen
+	1) setsid -f "${TERMINAL}" -e less -RSf "${weatherreport}" ;;
+	3) showtodayforecast ;;
+	6) setsid -f "${TERMINAL}" -e "${EDITOR}" "$0" ;;
+esac
 
 showweather

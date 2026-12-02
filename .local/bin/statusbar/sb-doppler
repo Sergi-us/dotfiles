@@ -12,7 +12,7 @@ rofi_menu() {
     rofi -dmenu -i -location 0 -theme-str 'window { width: 35%; } listview { lines: 25; }' "$@"
 }
 
-pickloc() { 
+pickloc() {
     chosen="$(echo "DE: BAW: Baden-Württemberg
 DE: BAY: Bayern
 DE: BBB: Berlin
@@ -274,7 +274,7 @@ AF: AO: Angola" | rofi_menu -p "Wähle ein Radar als Standard:" | tr "[:lower:]"
     radarcode=${chosen#* } radarcode=${radarcode%:*}
 
     # Schreibe Codes in $radarloc Datei.
-    printf "%s,%s\n" "$continentcode" "$radarcode" > "$radarloc" 
+    printf "%s,%s\n" "$continentcode" "$radarcode" > "$radarloc"
 }
 
 getdoppler() {
@@ -293,22 +293,24 @@ getdoppler() {
 showdoppler() { setsid -f mpv --no-osc --loop=inf --no-terminal "$doppler" ;}
 
 case $BLOCK_BUTTON in
-	1) 
+	1)
         [ ! -f "$radarloc" ] && pickloc && getdoppler
 	    [ $(($(date '+%s') - $(stat -c %Y "$doppler"))) -gt "$secs" ] && getdoppler
-	    showdoppler 
+	    showdoppler
         ;;
-	2) 
-        pickloc && getdoppler && showdoppler 
+	2)
+        pickloc && getdoppler && showdoppler
         ;;
-	3) 
-        notify-send "🗺️ Doppler RADAR Modul" "\- Linksklick für lokales Doppler-RADAR.
-- Mittelklick zum Ändern des RADAR-Standorts.
-Nach $secs Sekunden wird das Doppler-RADAR automatisch aktualisiert."  
+	3)
+        notify-send "🗺️ Doppler RADAR Modul" "\- L lokales Doppler-RADAR.
+- M Ändern des RADAR-Standorts.
+Nach $secs Sekunden wird das Doppler-RADAR automatisch aktualisiert."
         ;;
-	6) 
-        setsid -f "$TERMINAL" -e "$EDITOR" "$0" 
+	6)
+        setsid -f "$TERMINAL" -e "$EDITOR" "$0"
         ;;
 esac
 
-echo " "
+# echo "🌦️"
+# echo ""
+echo ""

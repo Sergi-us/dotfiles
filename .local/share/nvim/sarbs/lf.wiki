@@ -19,6 +19,12 @@ Die aktuelle Konfiguration unterstützt Bildvorschau mittels *ueberzug*. Dafür 
 * Der [[file:~/.config/lf/cleaner|cleaner]] muss eingerichtet sein
 * LF sollte über das lfub-Wrapper-Skript gestartet werden
 
+=== Vorschau-Modi ===
+Mit `zv` wird die Vorschau komplett ein-/ausgeschaltet. Zusätzlich gibt es zwei
+Vorschau-Modi, die mit `zm` umgeschaltet werden:
+* `image` (Standard): Bildvorschau über ueberzug
+* `meta`: Metadaten als Text - exiftool für Bilder/Dokumente, mediainfo für Audio/Video (im meta-Modus mit `Ctrl`+`j`/`Ctrl`+`k` scrollbar)
+
 === Intelligentes Öffnen von Dateien ===
 Die Konfiguration enthält eine umfangreiche `open`-Funktion, die Dateien automatisch mit dem passenden Programm öffnet:
 * PDF/DJVU → zathura
@@ -65,6 +71,8 @@ Die Konfiguration enthält eine umfangreiche `open`-Funktion, die Dateien automa
 | `u`        | Nur Dateiname in Zwischenablage                    |         |
 | `T`        | Thumbnail-Modus in nsxiv                           |         |
 | `Ctrl`+`l` | Auswahl aufheben                                   |         |
+| `z`+`v`    | Vorschau ein-/ausschalten                          |         |
+| `z`+`m`    | Vorschau-Modus: ueberzug-Bild ↔ Metadaten          |         |
 
 === Standard LF Tastenkombinationen ===
 | '''Taste''' | '''Funktion'''                          |

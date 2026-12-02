@@ -16,8 +16,8 @@ case $BLOCK_BUTTON in
        } & ;;
     2) setsid "$TERMINAL" -e newsraft ;;
     3) notify-send " RSS News-Modul" "\- Zeigt ungelesene Nachrichten an
-- L-󰍽 synchronisiert RSS-Feeds
-- M-󰍽 öffnet newsraft" ;;
+- L󰍽 synchronisiert RSS-Feeds
+- M󰍽 öffnet newsraft" ;;
     4) ;;
     5) ;;
     6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;; # Öffne das Skript im Editor

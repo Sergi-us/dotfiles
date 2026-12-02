@@ -1,14 +1,48 @@
 #!/bin/sh
-## 2025-01-09 SARBS
-# Abhängigkeiten: GNU Coreutils (cat, cut, date, stat), curl, notify-send, setsid
+## 2026-11-01 SARBS core DEV
+# Abhängigkeiten: GNU Coreutils (cat, cut, date, mv, rm, stat, timeout), curl, less, notify-send, setsid
 
-# Shows the current moon phase with detailed Nerd Font icons.
+# SARBS Mondphasen-Modul
+# zeigt in der Statusleiste die aktuelle Mondphase als Nerd Font Icon
+# Linksklick öffnet die ASCII-Art von wttr.in/moon in less
+# Mittelklick aktualisiert die Mond-Daten (mit Fortschritts-/Ergebnis-Benachrichtigung)
+# Rechtsklick zeigt die Mondphase als Benachrichtigung
 
+url="${WTTRURL:-wttr.in}"
 moonfile="${XDG_DATA_HOME:-$HOME/.local/share}/moonphase"
+moonreport="${XDG_CACHE_HOME:-$HOME/.cache}/moonreport"
 
-# Hole Mondtag von wttr.in und mappe auf Icon
+# === ASCII-Art von wttr.in/moon abrufen ===
+# Gleiches Muster wie sb-forecast:getforecast - Download in temporäre Datei,
+# mv erst bei Erfolg. So leert ein fehlgeschlagener Abruf den Cache nicht,
+# und [ -s "${tmp}" ] behandelt auch leere Antworten (z.B. HTTP 503) als Fehler.
+# return 1 statt exit 1: der Aufrufer kann auf die gecachte Art zurückfallen.
+getmoonart() {
+	tmp="${moonreport}.tmp"
+	if timeout --signal=1 10s curl -sf -o "${tmp}" "${url}/moon" && [ -s "${tmp}" ]; then
+		mv "${tmp}" "${moonreport}"
+	else
+		rm -f "${tmp}"
+		echo "sb-moonphase: Abruf der Mond-Daten von ${url} fehlgeschlagen" >&2
+		return 1
+	fi
+}
+
+# ASCII-Art soll nur einmal täglich aktualisiert werden (Dateialter des Cache).
+checkmoonart() {
+	[ -s "$moonreport" ] && [ "$(stat -c %y "$moonreport" 2>/dev/null |
+		cut -d' ' -f1)" = "$(date '+%Y-%m-%d')" ]
+}
+
+# === Mondtag für das Statusleisten-Icon ===
+# Hole Mondtag von wttr.in und mappe auf Icon (einmal täglich)
 if ! [ -s "$moonfile" ] || [ "$(stat -c %y "$moonfile" 2>/dev/null | cut -d' ' -f1)" != "$(date '+%Y-%m-%d')" ]; then
-	moonday="$(curl -sf "wttr.in/?format=%M")" || exit 1
+	# DEV neuer Ansatz: timeout gegen hängende Verbindungen und leerer String
+	# statt sofortigem Abbruch; der Cache-Fallback folgt unten nach dem Mapping.
+	# DEV alter Ansatz - auskommentiert erhalten (exit 1 ohne Ausgabe bei
+	# Abruffehler - dwmblocks-async blendet den Block dann aus, siehe sb-forecast):
+	# moonday="$(curl -sf "wttr.in/?format=%M")" || exit 1
+	moonday="$(timeout --signal=1 10s curl -sf "${url}/?format=%M")" || moonday=""
 
 	# Mappe Mondtag (0-29) auf Nerd Font Icons
 	case "$moonday" in
@@ -41,11 +75,21 @@ if ! [ -s "$moonfile" ] || [ "$(stat -c %y "$moonfile" 2>/dev/null | cut -d' ' -
 		26) icon="" ;;
 		27) icon="" ;;
 		28|29) icon="" ;;
-		*) exit 1 ;;
+		# DEV neu: unbekannten Mondtag nicht mehr still beenden, sondern mit
+		# leerem Icon in den Cache-Fallback unten laufen (Meldung auf stderr).
+		# DEV alter Ansatz - auskommentiert erhalten: *) exit 1 ;;
+		*) icon="" ;;
 	esac
 
-	# Schreibe Icon in Datei
-	printf "%s" "$icon" > "$moonfile"
+	# Icon nur in den Cache schreiben, wenn es gültig bestimmt wurde
+	if [ -n "$icon" ]; then
+		printf "%s" "$icon" > "$moonfile"
+	elif [ -s "$moonfile" ]; then
+		echo "sb-moonphase: Mondtag von ${url} nicht lesbar ('${moonday}') - zeige gecachtes Icon" >&2
+	else
+		echo "sb-moonphase: keine Mond-Daten verfügbar - weder Abruf noch Cache" >&2
+		exit 1
+	fi
 fi
 
 icon="$(cat "$moonfile")"
@@ -85,13 +129,56 @@ esac
 
 echo "${icon}"
 
+# === Aktualisierung und Button-Aktionen ===
+# DEV neuer Ansatz (analog sb-forecast): erst Abruf, dann Button-Aktionen.
+# - Mittelklick erzwingt den Abruf mit Fortschritts-/Ergebnis-Benachrichtigung
+#   (feste Ersetzungs-ID: die Ergebnis-Meldung ersetzt via notify-send -r,
+#   von dunst unterstützt, die "wird aktualisiert"-Meldung)
+# - alle anderen Läufe aktualisieren nur bei veraltetem Cache
+# - die Benachrichtigungen liegen bewusst nur im Mittelklick-Zweig: die
+#   periodische Hintergrund-Aktualisierung soll nicht ungefragt Meldungen öffnen
+# DEV alter Ansatz - auskommentiert erhalten (keine ASCII-Art, kein Mittelklick;
+# Rechtsklick und Editieren bleiben unverändert im neuen case unten):
+# case $BLOCK_BUTTON in
+# 	3) notify-send " Mondphasen Modul" "Zeigt die aktuelle Mondphase an.
+# Phase: ${name}" ;;
+# 	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+# esac
+notify_id=8213
+
+notify_updating() {
+	notify-send -u low -r "${notify_id}" "🌘 Mond-Daten werden aktualisiert…" "Rufe die ASCII-Art von ${url} ab"
+}
+
+notify_updated() {
+	notify-send -u low -r "${notify_id}" "✅ Mond-Daten aktualisiert" "Die ASCII-Art wurde erneuert"
+}
+
+notify_update_failed() {
+	if [ -s "${moonreport}" ]; then
+		notify-send -u normal -r "${notify_id}" "⚠️ Aktualisierung der Mond-Daten fehlgeschlagen" "Zeige weiterhin die gecachte ASCII-Art"
+	else
+		notify-send -u normal -r "${notify_id}" "⚠️ Aktualisierung der Mond-Daten fehlgeschlagen" "Weder Abruf noch Cache verfügbar - keine ASCII-Art"
+	fi
+}
+
+if [ "${BLOCK_BUTTON:-0}" = 2 ]; then
+	notify_updating
+	if getmoonart; then
+		notify_updated
+	else
+		notify_update_failed
+	fi
+else
+	checkmoonart || getmoonart
+fi
+
 case $BLOCK_BUTTON in
-	3) notify-send " Mondphasen Modul" "Zeigt die aktuelle Mondphase an.
-
-Phase: ${name}
-
-28 detaillierte Mondphasen mit Nerd Font Icons" ;;
-	6) setsid -f "$TERMINAL" -e "$EDITOR" "$0" ;;
+	# -R: ANSI-Farbsequenzen der ASCII-Art rendern statt sie als ESC-Codes anzuzeigen
+	1) setsid -f "${TERMINAL}" -e less -RSf "${moonreport}" ;;
+	3) notify-send " Mondphasen Modul" "Zeigt die aktuelle Mondphase an.
+Phase: ${name}" ;;
+	6) setsid -f "${TERMINAL}" -e "${EDITOR}" "$0" ;;
 esac
 
 #   uniF0D0; E3C8

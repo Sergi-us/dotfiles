@@ -13,7 +13,7 @@ SUNRISE_TIME="06:00"         # Sonnenaufgang
 SUNSET_TIME="17:00"          # Sonnenuntergang
 
 # Temperaturwerte in Kelvin
-TEMP_NIGHT=2700              # Nachttemperatur (warm/rötlich)
+TEMP_NIGHT=2800              # Nachttemperatur (warm/rötlich)
 TEMP_DAY=6500                # Tagtemperatur (neutral/bläulich)
 TEMP_TRANSITION_START=5000   # Starttemperatur für Übergänge
 
@@ -217,11 +217,11 @@ Konfiguration:
 Sonnenaufgang: $SUNRISE_TIME (${TEMP_DAY}K)
 Sonnenuntergang: $SUNSET_TIME (${TEMP_NIGHT}K)
 
-󱕒 Steuerung:
-L-󰍽 Auto-Modus ein/aus
-M-󰍽 Zurücksetzen (${TEMP_DAY}K)
-R-󰍽 Diese Infobox
-󰍽 Temperatur ±${STEP}K (deaktiviert Auto)"
+Steuerung:
+L󰍽 Auto-Modus  ein / aus
+M󰍽 Zurücksetzen (${TEMP_DAY}K)
+R󰍽 Diese Infobox
+󱕒 Temperatur in ±${STEP}K Schritten"
 }
 
 # ============================================================================

@@ -102,10 +102,10 @@ case $BLOCK_BUTTON in
         get_volume_info
         get_icon
         current_device=$(pactl list sinks | awk -v sink="$(pactl get-default-sink)" '$0 ~ "Name: "sink{flag=1} flag && /Description:/{sub(/.*Description: /, ""); print; exit}')
-        notify-send "Lautstärke Modul" "\- Zeigt Lautsärke 🔊 $vol%,
+        notify-send "Lautstärke Modul" "\- Zeigt Lautsärke  $vol%,
 - Aktives Gerät: $current_device
-- L 󰍽 Stumm
-- M 󰍽 Pulsmixer
+- L󰍽 Stumm
+- M󰍽 Pulsmixer
 - 󱕒 Lautstärke ändern
 "
         # Icon sofort ausgeben vor exit

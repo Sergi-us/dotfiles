@@ -31,14 +31,21 @@ for file in *.mp3 *.flac; do
             # Erstelle einen temporären Dateinamen
             temp_file=$(mktemp --suffix=".${file##*.}")
 
-            # Entferne das bestehende Cover und füge das neue Cover hinzu
-            ffmpeg -y -i "$file" -i "$cover" -map 0:a -map 1 -c copy -id3v2_version 3 -metadata:s:v title="Album cover" -metadata:s:v comment="Cover (front)" "$temp_file"
+            # Entferne das bestehende Cover und füge das neue Cover hinzu.
+            # Wichtig bei FLAC: ohne -disposition:v attached_pic verwirft der
+            # FLAC-Muxer das Bild, obwohl ffmpeg mit Exit-Code 0 zurückkehrt.
+            ffmpeg -y -v error -i "$file" -i "$cover" -map 0:a -map 1 -c copy -disposition:v:0 attached_pic -id3v2_version 3 -metadata:s:v title="Album cover" -metadata:s:v comment="Cover (front)" "$temp_file"
 
-            # Falls ffmpeg erfolgreich war, ersetze die Originaldatei
-            if [ $? -eq 0 ]; then
+            # Prüfe, ob das Cover wirklich im Output gelandet ist, nicht nur den Exit-Code
+            cover_stream=$(ffprobe -v error -select_streams v -show_entries stream=index -of csv=p=0 "$temp_file" 2>/dev/null)
+
+            if [ $? -eq 0 ] && [ -n "$cover_stream" ]; then
+                # mktemp erzeugt 600 - danach könnte mpd die Datei nicht mehr lesen
+                chmod 644 "$temp_file"
                 mv "$temp_file" "$file"
                 notify-send "Cover ersetzt" "Das Cover für $file wurde ersetzt."
             else
+                printf 'Fehler beim Ersetzen des Covers für %s\n' "$file" >&2
                 notify-send "Fehler" "Fehler beim Ersetzen des Covers für $file."
                 rm "$temp_file"
             fi

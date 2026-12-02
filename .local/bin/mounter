@@ -129,7 +129,7 @@ $normalparts" | sed "/^$/d")"  # Leere Zeilen entfernen
 
 # Beende wenn keine Laufwerke gefunden
 if [ -z "$alldrives" ]; then
-    notify-send "ℹ️ Info" "Keine unmounted Laufwerke gefunden"
+    notify-send " Info" "Keine unmounted Laufwerke gefunden"
     exit 0
 fi
 
@@ -166,7 +166,7 @@ attemptmount() {
     # DEV-Modus: udisksctl statt sudo mount für fstab-Einträge
     # if sudo -A mount "$1" 2>/dev/null; then
     if udisksctl mount -b "$1" 2>/dev/null; then
-        notify-send "✔ Laufwerk gemountet" "$1 gemountet."
+        notify-send " Laufwerk gemountet" "$1 gemountet."
         exit
     else
         return 1
@@ -182,10 +182,10 @@ case "$marker" in
             exit
         else
             if udisksctl mount -b "$device"; then
-                notify-send "✔ $marker gemountet" "$device erfolgreich via udisksctl gemountet."
+                notify-send " $marker gemountet" "$device erfolgreich via udisksctl gemountet."
                 exit 0
             else
-                notify-send "✗ Fehler" "udisksctl mount fehlgeschlagen für $device"
+                notify-send " Fehler" "udisksctl mount fehlgeschlagen für $device"
                 exit 1
             fi
         fi
@@ -218,14 +218,14 @@ case "$marker" in
 
         if [ -n "$mapped_device" ]; then
             if udisksctl mount -b "$mapped_device"; then
-                notify-send "✔ LUKS gemountet" "Erfolgreich via udisksctl entschlüsselt und gemountet."
+                notify-send " LUKS gemountet" "Erfolgreich via udisksctl entschlüsselt und gemountet."
             else
-                notify-send "✗ Fehler" "Mount des entschlüsselten Laufwerks fehlgeschlagen."
+                notify-send " Fehler" "Mount des entschlüsselten Laufwerks fehlgeschlagen."
                 udisksctl lock -b "$device" # Bei Fehler gleich wieder aufräumen
                 exit 1
             fi
         else
-            notify-send "✗ Fehler" "Konnte gemapptes LUKS-Device nicht ermitteln."
+            notify-send " Fehler" "Konnte gemapptes LUKS-Device nicht ermitteln."
             exit 1
         fi
         ;;
@@ -234,7 +234,7 @@ case "$marker" in
         # <<< DEV-Modus Start: Userspace MTP Mount mit Auto-Mountpoint >>>
         # simple-mtpfs als normaler User ausführen. Dadurch entfällt "allow_other" und
         # die Berechtigungen stimmen automatisch für den User.
-        notify-send "📱 Hinweis" "Erlaube Dateizugriff auf dem Handy"
+        notify-send " Hinweis" "Erlaube Dateizugriff auf dem Handy"
 
         # === Automatischen Mountpoint ableiten (udisks2-Logik übernehmen) ===
         # Format der Liste: "1: Google IncNexus/Pixel (MTP+ADB)"
@@ -283,7 +283,7 @@ case "$marker" in
             echo "mounter: KEIN Schreibrecht auf ${mediabase} - Auto-Mountpoint nicht möglich!" >&2
             echo "mounter: Einmalig einrichten:  sudo install -d -o '${USER:-$(id -un)}' -g '$(id -gn)' -m 0750 '${mediabase}'" >&2
             echo "mounter: Bootfest per:  sudo mkdir -p /etc/tmpfiles.d && echo 'd ${mediabase} 0750 ${USER:-$(id -un)} $(id -gn) -' | sudo tee /etc/tmpfiles.d/mounter.conf" >&2
-            notify-send "⚠ Handy: kein Auto-Mountpoint" "Kein Schreibrecht auf ${mediabase} - Mountpunkt wird interaktiv abgefragt (Details: stderr)."
+            notify-send " Handy: kein Auto-Mountpoint" "Kein Schreibrecht auf ${mediabase} - Mountpunkt wird interaktiv abgefragt (Details: stderr)."
             # Alter Ansatz (ursprünglich der einzige Weg):
             getmount || exit 0
         fi
@@ -295,12 +295,12 @@ case "$marker" in
             notify-send "✗ Fehler" "Mount fehlgeschlagen"
             exit 1
         }
-        notify-send "✔ Handy gemountet" "Android zu $mp gemountet"
+        notify-send " Handy gemountet" "Android zu $mp gemountet"
         ;;
 
     *)
         # Unbekannter Marker - sollte nicht vorkommen
-        notify-send "✗ Fehler" "Unbekannter Typ: $marker"
+        notify-send " Fehler" "Unbekannter Typ: $marker"
         exit 1
         ;;
 esac

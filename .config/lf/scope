@@ -1,4 +1,5 @@
 #!/bin/sh
+## 2026-11-15   SARBS - Vorschau-Modus "meta": Metadaten statt ueberzug-Bild (lf-Binding zm)
 ## 2025-08-15   SARBS - Verbesserte Version
 # Konsistente Cache-Behandlung und Albumcover-Vorschau für mp3
 # der versuch Albuncover für flac anzuzeigen schlug fehl
@@ -6,6 +7,18 @@
 
 # Preview-Offset für scrollbare Vorschau (Standard: 1)
 OFFSET="${lf_user_preview_offset:-1}"
+
+# Vorschau-Modus: "image" = ueberzug-Bildvorschau (Standard), "meta" = Metadaten als Text
+# Umschaltung in lf über das Binding zm (siehe lfrc: Vorschau-Modus)
+MODE="${lf_user_preview_mode:-image}"
+
+# Spaltenbreite der Tag-Namen in der Metadaten-Vorschau.
+# exiftool polstert von Haus aus auf 32, mediainfo auf ~41 Zeichen -
+# hier wird die Ausgabe auf META_WIDTH neu formatiert (Namen werden gekürzt).
+META_WIDTH=20
+
+# MIME-Typ der Zieldatei (Steuerung von Vorschau- und Metadaten-Modus)
+MIME="$(file --dereference --brief --mime-type -- "$1")"
 
 # Git-Status Check
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -63,8 +76,57 @@ image() {
     fi
 }
 
+# Metadaten als Textvorschau anzeigen (für Vorschau-Modus "meta")
+# Die Ausgabe wird durch den awk-Filter auf META_WIDTH neu formatiert:
+# Namen kürzen/paddern, Werte beginnen in einer festen Spalte. Zeilen ohne
+# " : "-Trenner (Abschnitts-Überschriften, mehrzeilige Werte) bleiben unverändert.
+meta() {
+    {
+        case "$MIME" in
+            audio/*|video/*)
+                # Für Medien: ausführliche Medien-Infos (Codec, Dauer, Bitrate, Tags)
+                if command -V mediainfo >/dev/null 2>&1; then
+                    mediainfo "$1"
+                else
+                    exiftool "$1"
+                fi
+                ;;
+            *)
+                # Für Bilder u. a.: EXIF-Metadaten (Kamera, Abmessungen, GPS, ...)
+                if command -V exiftool >/dev/null 2>&1; then
+                    exiftool "$1"
+                elif command -V mediainfo >/dev/null 2>&1; then
+                    mediainfo "$1"
+                else
+                    stat "$1"
+                fi
+                ;;
+        esac
+    } | awk -v w="$META_WIDTH" '
+        {
+            i = index($0, " : ")
+            if (i > 0) {
+                printf "%-" w "." w "s : %s\n", substr($0, 1, i - 1), substr($0, i + 3)
+            } else {
+                print
+            }
+        }'
+}
+
+# Im Modus "meta" für Medien-/Dokumenttypen nur Metadaten statt ueberzug-Bild
+# anzeigen. Textdateien, Archive u. a. behalten ihre normale Vorschau.
+# tail -n "+$OFFSET" ermöglicht Scrollen mit <c-j>/<c-k> wie bei Textdateien.
+if [ "$MODE" = "meta" ]; then
+    case "$MIME" in
+        image/*|audio/*|video/*|*/pdf|*/epub*|*/mobi*|application/octet-stream)
+            meta "$1" | tail -n "+$OFFSET"
+            exit 1
+            ;;
+    esac
+fi
+
 # Hauptlogik basierend auf MIME-Type
-case "$(file --dereference --brief --mime-type -- "$1")" in
+case "$MIME" in
     image/avif)
         CACHE="$(get_cache_path "$1" "jpg")"
         [ ! -s "$CACHE" ] && magick "$1" "$CACHE" 2>/dev/null

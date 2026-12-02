@@ -26,6 +26,7 @@ chmod: Wendet die angegebenen Rechte an.
 
 {{{bash
 find /pfad/zum/verzeichnis -exec chown sergi:wheel {} \;
+sudo find . -exec chown sergi:wheel {} \;
 find /pfad/zum/verzeichnis -exec chown sergi:wheel {} +
 }}}
 

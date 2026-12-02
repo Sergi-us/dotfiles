@@ -63,9 +63,9 @@ case "$icon" in
 esac
 # Währungssymbol-Konfiguration
 case "$denom" in
-	"$target"|usd) denom="usd"; symb="" ;;
+	"$target"|usd) denom="usd"; symb="$" ;;
 	gbp) symb="£" ;;
-	eur) symb="" ;;
+	eur) symb="€" ;;
 	btc) symb="" ;;
 	*) denom="eur"; symb="€" ;; # Fallback zu Euro als Standardwährung
 esac

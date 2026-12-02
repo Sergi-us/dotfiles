@@ -1,10 +1,28 @@
 #!/bin/sh
-## 2025-06-13 SARBS
+## 2026-11-07 SARBS
 # Abhängigkeiten: GNU Coreutils (cat, cut, head, sort, stat, yes), awk, iwgetid, nmcli, notify-send, pkill, setsid, wg
 # Anhängigkeiten: nmcli, nmtui, dunst, wireless_tools (iwgetid)
 
 # Prozente in Statusbar anzeigen? (true/false)
 SHOW_PERCENT=false
+
+# === Funktionen ===
+
+# Signalstärke in Prozent aus /proc/net/wireless (Qualität 0-70 → 0-100 %)
+get_signal_percent() {
+    awk '/^[[:space:]]*w/ { print int($3 * 100 / 70) }' /proc/net/wireless
+}
+
+# Prozentwert (0-100) in Signal-Icon umwandeln
+# Jede erreichte Schwelle (26/50/70/80 %) zählt den Icon-Level um eins hoch
+get_signal_icon() {
+    percent=${1:-0}
+    level=$(( (percent >= 26) + (percent >= 50) + (percent >= 70) + (percent >= 80) ))
+    # Icon-Liste von schwach nach stark, passend zum Level (0-4)
+    set -- 󰤯 󰤟 󰤢 󰤥 
+    shift "$level"
+    printf '%s' "$1"
+}
 
 case $BLOCK_BUTTON in
     1) # Linksklick: Wifi ein/ausschalten
@@ -44,17 +62,8 @@ case $BLOCK_BUTTON in
             # Fallback falls immer noch leer
             [ -z "$current_ssid" ] && current_ssid="Unbekannt"
 
-            signal_strength=$(awk '/^\s*w/ { print int($3 * 100 / 70) }' /proc/net/wireless)
-            # Signalstärke-Icon
-            if [ "$signal_strength" -ge 76 ]; then
-                signal_icon="󰤥"
-            elif [ "$signal_strength" -ge 51 ]; then
-                signal_icon="󰤢"
-            elif [ "$signal_strength" -ge 26 ]; then
-                signal_icon="󰤟"
-            else
-                signal_icon="󰤯"
-            fi
+            signal_strength=$(get_signal_percent)
+            signal_icon=$(get_signal_icon "$signal_strength")
             wifi_info="$signal_icon WiFi: ${current_ssid} (${signal_strength}%)"
         else
             wifi_info="󰤫 WiFi: Nicht verbunden"
@@ -109,15 +118,7 @@ $eth_info
         available_networks=$(nmcli -t -f ssid,signal dev wifi | grep -v '^$' | sort -t: -k2 -nr | head -5 | while read line; do
             ssid=$(echo "$line" | cut -d: -f1 | cut -c1-20)
             signal=$(echo "$line" | cut -d: -f2)
-            if [ "$signal" -ge 76 ]; then
-                icon="󰤥"
-            elif [ "$signal" -ge 51 ]; then
-                icon="󰤢"
-            elif [ "$signal" -ge 26 ]; then
-                icon="󰤟"
-            else
-                icon="󰤯"
-            fi
+            icon=$(get_signal_icon "$signal")
             echo "$icon $ssid ($signal%)"
         done)
 
@@ -133,18 +134,10 @@ eth_iface=$(ls /sys/class/net | grep "^e" | head -n 1)
 # Wifi mit prozentabhängigen Symbolen
 if [ -n "$wifi_iface" ]; then
     if [ "$(cat /sys/class/net/$wifi_iface/operstate 2>/dev/null)" = 'up' ] ; then
-        signal_percent=$(awk '/^\s*w/ { print int($3 * 100 / 70) }' /proc/net/wireless)
-        if [ "$signal_percent" -ge 76 ]; then
-            wifiicon="󰤥"
-        elif [ "$signal_percent" -ge 51 ]; then
-            wifiicon="󰤢"
-        elif [ "$signal_percent" -ge 26 ]; then
-            wifiicon="󰤟"
-        else
-            wifiicon="󰤯"
-        fi
+        signal_percent=$(get_signal_percent)
+        wifiicon=$(get_signal_icon "$signal_percent")
         # Optional: Prozente anhängen
-        [ "$SHOW_PERCENT" = "true" ] && wifiicon="$wifiicon ${signal_percent}%"
+        [ "$SHOW_PERCENT" = "true" ] && wifiicon="$wifiicon${signal_percent}%"
     elif [ "$(cat /sys/class/net/$wifi_iface/operstate 2>/dev/null)" = 'down' ] ; then
         [ "$(cat /sys/class/net/$wifi_iface/flags 2>/dev/null)" = '0x1003' ] && wifiicon="󰖪" || wifiicon="󰤫"
     fi

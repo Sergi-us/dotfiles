@@ -1,5 +1,6 @@
 # SARBS lf-Einstellungen
-## 2026-10-18	SARBS
+## 2026-11-15	SARBS
+## 2026-11-15	Vorschau-Modus hinzugefügt: Umschaltung ueberzug-Bild <-> Metadaten (zm)
 ## 2025-01-08	funktion für Bildkomprimierung hinzugefügt (bild-80-komprimieren) benötigt 'imagemagick' Trigger 'Pk'
 
 # Zwischenablage-Einfügen: Erledigt via clipctl (Yi = clip-paste, Yp = file-paste)
@@ -20,7 +21,7 @@
 #    sollte er direkt anstelle des normalen lf aufgerufen werden.
 
 ## 2026-10-18 Tag fzf integration DEV-
-map gf fzf-tags
+map gt fzf-tags
 cmd fzf-tags ${{
     TAGFILE="$HOME/.local/share/lf/tags"
     [ ! -f "$TAGFILE" ] && exit 0
@@ -40,8 +41,6 @@ cmd fzf-tags ${{
         lf -remote "send $id select \"$path\""
     fi
 }}
-
-
 
 # ==== Git Integration ====
 # Custom prompt mit Git-Info (mit alternativen Symbolen)
@@ -321,24 +320,24 @@ cmd open ${{
             localc $fx ;;
         # Dokumente: PDF, DjVu, PostScript
         image/vnd.djvu|application/pdf|application/postscript)
-            setsid -f zathura $fx >/dev/null 2>&1 ;;
+            zathura "$fx" >/dev/null 2>&1 ;;
         # Textdateien, JSON, leere Dateien, Untertitel
         text/*|application/json|inode/x-empty|application/x-subrip)
             $EDITOR $fx ;;
         # GIMP-Dateien
         image/x-xcf)
-            setsid -f gimp $f >/dev/null 2>&1 ;;
+            gimp "$f" >/dev/null 2>&1 ;;
         # SVG-Bilder
         image/svg+xml)
             display -- $f ;;
         # Andere Bilder: Filter und Auswahl über lf
         image/*)
-            rotdir $f | grep -i "\.\(png\|jpg\|jpeg\|gif\|webp\|avif\|tif\|ico\)\(_large\)*$" |
-            setsid -f nsxiv -aio 2>/dev/null | while read -r file; do
+            rotdir "$f" | grep -i "\.\(png\|jpg\|jpeg\|gif\|webp\|avif\|tif\|ico\)\(_large\)*$" |
+            nsxiv -aio 2>/dev/null | while read -r file; do
                 [ -z "$file" ] && continue
                 lf -remote "send select \"$file\""
                 lf -remote "send toggle"
-            done &
+            done
             ;;
         # Audio und ASF-Videos
         audio/*|video/x-ms-asf)
@@ -348,7 +347,7 @@ cmd open ${{
             mpv $f -quiet >/dev/null 2>&1 ;;
         # PDF, DjVu, EPUB nochmal
         application/pdf|application/vnd.djvu|application/epub*)
-            setsid -f zathura $fx >/dev/null 2>&1 ;;
+            zathura "$fx" >/dev/null 2>&1 ;;
         # PGP-verschlüsselte Dateien
         application/pgp-encrypted)
             $EDITOR $fx ;;
@@ -366,23 +365,23 @@ cmd open ${{
             application/vnd.oasis.opendocument.graphics-template|\
             application/vnd.oasis.opendocument.formula|\
             application/vnd.oasis.opendocument.database)
-                setsid -f libreoffice $fx >/dev/null 2>&1 ;;
+                libreoffice "$fx" >/dev/null 2>&1 ;;
         # Generische Binärdateien anhand der Endung
         application/octet-stream)
             case ${f##*.} in
                 doc|docx|xls|xlsx|odt|ppt|pptx)
-                    setsid -f libreoffice $fx >/dev/null 2>&1 ;;
+                    libreoffice "$fx" >/dev/null 2>&1 ;;
                 ghw)
-                    setsid -f gtkwave $f >/dev/null 2>&1 ;;
+                    gtkwave "$f" >/dev/null 2>&1 ;;
                 ts)
-                    setsid -f mpv $f -quiet >/dev/null 2>&1 ;;
+                    mpv "$f" -quiet >/dev/null 2>&1 ;;
                 *)
-                    setsid -f zathura $fx >/dev/null 2>&1 ;;
+                    zathura "$fx" >/dev/null 2>&1 ;;
             esac ;;
         # Standardfall: Öffnen mit dem Standardprogramm
         *)
             for f in $fx; do
-                setsid -f $OPENER $f >/dev/null 2>&1
+                $OPENER "$f" >/dev/null 2>&1
             done ;;
     esac
 }}
@@ -698,6 +697,30 @@ cmd Zeige-Vorschau %{{
     fi
 }}
 map zv Zeige-Vorschau
+
+# === Vorschau-Modus: ueberzug-Bild <-> Metadaten ===
+# Modi: "image" = ueberzug-Bildvorschau (Standard), "meta" = Metadaten als Text
+# (exiftool für Bilder/Dokumente, mediainfo für Audio/Video; Auswertung in scope).
+# Der Modus wird als $lf_user_preview_mode an das scope-Skript übergeben.
+set user_preview_mode image
+
+cmd Vorschau-Modus %{{
+    if [ "$lf_user_preview_mode" = "meta" ]; then
+        modus="image"
+    else
+        modus="meta"
+    fi
+    # "set preview true" erzwingt einen Neulauf von cleaner+previewer, damit der
+    # Moduswechsel sofort sichtbar wird. Bei ausgeschalteter Vorschau (zv) nur den
+    # Modus setzen - die Vorschau wird beim Einschalten ohnehin frisch geladen.
+    if [ "$lf_preview" = true ]; then
+        lf -remote "send $id :set user_preview_mode $modus; set preview true"
+    else
+        lf -remote "send $id set user_preview_mode $modus"
+    fi
+    lf -remote "send $id echo \"[Vorschau] Modus: $modus\""
+}}
+map zm Vorschau-Modus
 
 # === Scrollbare Vorschau (Text & PDF) ===
 cmd on-select :set user_preview_offset 1

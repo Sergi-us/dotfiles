@@ -1,12 +1,50 @@
 #!/bin/sh
-## 2026-03-28   SARBS
-# Abhängigkeiten: GNU Coreutils (cat, mkdir, readlink, sleep, sync), awk, findmnt, fuser, hdparm, lsblk, mountpoint, notify-send, ps, rofi, sed, sudo, udisksctl, xargs
+## 2026-11-14   SARBS core DEV
+# Abhängigkeiten: GNU Coreutils (basename, cat, dirname, head, ls, mkdir, readlink, sleep, sync), awk, findmnt, fuser, grep, hdparm, lsblk, mountpoint, notify-send, ps, rofi, sed, sudo, udisksctl, xargs
 ## 2025-10-31 SARBS - DEV
 # Universelles Unmount-Skript mit Prozess-Management und intelligentem HDD-Poweroff
 # - Interaktive Prozess-Behandlung
 # - Sync vor Unmount
 # - Intelligentes HDD Power-Management (USB-HDDs automatisch, interne HDDs konfigurierbar)
 # - Kritische Benachrichtigungen
+# - DEV 2026-11-14: Poweroff auch für LUKS/dm-Devices (SOURCE wird per sysfs-Walk auf
+#   die physische Disk aufgelöst) + Spin-Down-Verifizierung für den USB-HDD-Test
+
+# === DEV-Testszenarien (Checkliste bis zur Entscheidung über den Ansatz) ===
+# Pro Szenario notieren: Welche Verify-Meldung kommt? (✓ stromlos / ✓ standby /
+# ✗ dreht noch / ? nicht prüfbar) und bei Auffälligkeiten die stderr-Ausgabe
+# aus dem Start-Terminal aufheben.
+#
+# 1. USB-HDD mit LUKS (Hauptszenario, z.B. "Filme"):
+#    - Im Terminal muss stehen: "HDD-Check für /dev/mapper/luks-… -> physische Disk: sda"
+#    - Poweroff kommt ohne Nachfrage (USB + Policy=auto); LUKS-Container wird
+#      vorher geschlossen ("Verschlüsselung geschlossen"), Platte stoppt hörbar?
+# 2. USB-HDD/USB-Stick unverschlüsselt (direkt gemountete Partition, sdb1 -> sdb):
+#    - Alter Standardweg darf nicht regressieren
+# 3. USB-Stick als nackte "disk" formatiert (ohne Partitionstabelle):
+#    - Auflösung sdb -> sdb, Poweroff wie in Szenario 2
+# 4. Interne SATA-HDD (falls verbaut):
+#    - Rofi-Policy-Abfrage "Interne HDD herunterfahren?" muss erscheinen;
+#      Optionen Ja/Nein/Immer/Nie inkl. Config-Speicherung testen
+# 5. NVMe (intern oder im USB-Gehäuse):
+#    - DARF NICHT in den Poweroff-Pfad laufen (rotational=0);
+#      Auflösung muss nvme0n1pX -> nvme0n1 liefern (nur im stderr-Echo sichtbar)
+# 6. Android-Handy (simple-mtpfs):
+#    - Aushängen unverändert möglich, kein HDD-Check/Poweroff
+# 7. Blockierender Prozess auf dem Mountpoint:
+#    - SIGTERM/SIGKILL-Abfrage funktioniert wie zuvor (vor dem Poweroff)
+# 8. Sonderfall "✗ dreht noch" (Bridge ignoriert START STOP UNIT):
+#    - DEV-Alternative 3 (sg_start, Paket nötig) oder 4 (USB-unbind, radikal:
+#      Device erst nach Neustecken wieder da) in poweroff_hdd aktivieren und erneut testen
+#
+# === Nachbereitung TESTING-Phase (erst wenn Szenarien bestanden + Ansatz entschieden) ===
+# - Verlaufssicherung des DEV-Standes anlegen, dann DEV-Kommentare und
+#   auskommentierte Alternativen entfernen; Header "core DEV" -> TESTING
+# - SC3037: die zwei "echo -e" in handle_processes_using_directory durch
+#   printf '%b' ersetzen (POSIX-sh-konform)
+# - Legacy-sed 's/[0-9]*$//' in is_rotating_disk/is_usb_device/poweroff_hdd
+#   entrümpeln: resolve_base_disk liefert bereits die Basis-Disk
+# - Debug-Echo "HDD-Check für … -> physische Disk: …": behalten oder entfernen?
 
 set -e
 
@@ -43,7 +81,7 @@ handle_processes_using_directory() {
         done
 
         if [ -n "$process_details" ]; then
-            notify_normal "⚠️ Prozesse verwenden $directory" "$(echo -e "$process_details")"
+            notify_normal "⚠️Prozesse verwenden $directory" "$(echo -e "$process_details")"
 
             # Interaktive Abfrage
             action=$(echo -e "Prozesse sanft beenden (SIGTERM)\nProzesse erzwingen (SIGKILL)\nAbbrechen" | \
@@ -72,6 +110,86 @@ handle_processes_using_directory() {
             esac
         fi
     fi
+}
+
+# === DEV 2026-11-14: Physische Disk zu einem Block-Device auflösen ===
+# Problem: Bei LUKS liefert findmnt als SOURCE "/dev/mapper/luks-<UUID>" (dm-Device).
+# Unter /sys/block/luks-... existiert nichts -> is_rotating_disk/is_usb_device liefen
+# ins Leere und der Poweroff wurde für verschlüsselte Platten NIE ausgelöst.
+# Die Funktion läuft die Device-Kette über sysfs hoch, bis keine Eltern mehr kommen:
+#   /dev/mapper/luks-x -> dm-1 -> [slaves] sda1 -> [Elternpfad] sda
+# Deckt auch LVM und NVMe ab (nvme0n1p1 -> nvme0n1).
+resolve_base_disk() {
+    [ -n "$1" ] || return 1
+    # Symlink auflösen: /dev/mapper/luks-x wird zu dm-1, /dev/sda1 bleibt sda1
+    name="$(basename "$(readlink -f "$1")")"
+
+    while [ -n "$name" ]; do
+        # Unbekanntes Device (kein Blockgerät) -> Abbruch
+        [ -e "/sys/class/block/$name" ] || return 1
+
+        # dm-Device (LUKS/LVM)? -> erstem Slave-Device folgen (dm-1 -> sda1)
+        if [ -d "/sys/block/$name/slaves" ] && [ -n "$(ls -A "/sys/block/$name/slaves")" ]; then
+            name="$(ls -A "/sys/block/$name/slaves" | head -n1)"
+            continue
+        fi
+
+        # Partition? -> sysfs-Elternverzeichnis ist die Disk (sda1 -> sda)
+        parent="$(basename "$(dirname "$(readlink -f "/sys/class/block/$name")")")"
+
+        # DEV-Fix: Eltern-Check per Existenz statt Name=="block": NVMe-Disks liegen
+        # NICHT direkt unter .../block/, sondern unter ihrem Controller-Verzeichnis
+        # (nvme0n1p2 -> nvme0n1 -> nvme0). Ist der Elternpfad kein Blockgerät mehr,
+        # ist die physische Disk erreicht (sda -> "block", nvme0n1 -> "nvme0").
+        [ -e "/sys/class/block/$parent" ] || break
+        name="$parent"
+    done
+
+    echo "$name"
+}
+
+# DEV-Alternative A (auskommentiert): lsblk-Inversbaum, letzte Zeile = oberster Vorfahr
+#   resolve_base_disk() { lsblk -nso NAME "$1" | tail -n1 | tr -cd '[:alnum:]\n'; }
+#   + Einzeiler mit bekannter lsblk-Semantik
+#   - Baumzeichen (└─) müssen weggefiltert werden; Ausgabeformat/-reihenfolge ist
+#     util-linux-versionsabhängig; Mehrfach-Slaves (RAID/Stripe) nicht sauber abbildbar
+# DEV-Alternative B (auskommentiert): pkname-Schleife
+#   dev="$1"
+#   while pk=$(lsblk -no pkname "$dev" | head -n1) && [ -n "$pk" ]; do dev="/dev/$pk"; done
+#   + kommt rein mit lsblk aus
+#   - UNBRAUCHBAR hier: "lsblk -no pkname /dev/mapper/luks-..." lieferte auf diesem
+#     System LEER, obwohl derselbe Wert in der lsblk-Tabellenansicht sichtbar ist.
+
+# === DEV 2026-11-14: Spin-Down-Verifizierung (Kern des USB-HDD-Tests) ===
+# USB-SATA-Bridges verhalten sich unterschiedlich, daher drei Beobachtungsstufen:
+#   a) Device aus sysfs verschwunden -> Port wurde stromlos geschaltet (Idealfall)
+#   b) hdparm -C meldet "standby"    -> Platte steht (CHECK POWER MODE weckt sie nicht)
+#   c) beides nicht                  -> Kommando vermutlich von der Bridge ignoriert;
+#                                       dann DEV-Alternativen 3/4 in poweroff_hdd testen
+poweroff_verify() {
+    base_device=$1
+    sleep 2
+
+    if [ ! -e "/sys/block/$base_device" ]; then
+        notify_normal "✓ HDD stromlos" "/dev/$base_device ist vom Bus verschwunden (USB-Port aus)"
+        return 0
+    fi
+
+    hp_out=$(sudo -A hdparm -C "/dev/$base_device" 2>&1 || true)
+    state=$(echo "$hp_out" | grep -oE 'standby|active/idle|active' | head -n1)
+
+    case "$state" in
+        standby)
+            notify_normal "✓ HDD im Standby" "/dev/$base_device dreht nicht mehr (per hdparm bestätigt)"
+            ;;
+        active*)
+            notify_critical "✗ HDD dreht noch" "/dev/$base_device meldet '$state'. Bridge ignoriert das Spin-Down-Kommando? -> DEV-Alternativen 3/4 in poweroff_hdd aktivieren."
+            ;;
+        *)
+            echo "unmounter: hdparm -C nicht auswertbar: $hp_out" >&2
+            notify_normal "? Spin-Down nicht prüfbar" "hdparm -C liefert über die Bridge keinen Status. Bitte hören/fühlen: Ist /dev/$base_device leise? Sonst DEV-Alternativen 3/4 testen."
+            ;;
+    esac
 }
 
 # Prüft ob Gerät eine rotierende HDD ist
@@ -129,24 +247,65 @@ save_poweroff_policy() {
 
 # HDD sicher herunterfahren
 # - Erst udisksctl (schaltet sauber Port-Strom aus), falls nicht vorhanden Fallback zu hdparm
+# === DEV 2026-11-14: Keine verschluckten Fehler mehr + Verifizierung ===
+# Die alte Fassung schickte alle Kommandos mit "2>/dev/null || true" ins Nirvana -
+# gerade bei USB-SATA-Bridges war so nicht erkennbar, ob das Spin-Down-Kommando
+# überhaupt angenommen wurde. Jetzt: Ausgabe auf stderr + poweroff_verify prüft
+# den tatsächlichen Zustand der Platte und meldet ihn per Notification.
 poweroff_hdd() {
     device=$1
     base_device=$(echo "$device" | sed 's/[0-9]*$//')
 
-    notify_normal " HDD wird heruntergefahren..." "/dev/${base_device}"
+    notify_normal "󰋊 HDD wird heruntergefahren..." "/dev/${base_device}"
 
     # Erst sync für alle Fälle
     sync
 
-    # 1. Bevorzugt udisksctl (entfernt auch das Device sauber aus dem Kernel)
+    # === DEV-Ansatz 1 (aktiv): udisksctl power-off ===
+    # Schickt SCSI "START STOP UNIT (Power Off)" über udisks2.
+    # + Läuft ohne sudo (Polkit autorisiert die aktive Sitzung)
+    # + Beendet das Device sauber; USB-HDDs drehen danach meist runter
+    # - Manche USB-SATA-Bridges ignorieren das Kommando still -> poweroff_verify prüft das
     if command -v udisksctl >/dev/null 2>&1; then
-        udisksctl power-off -b "/dev/${base_device}" 2>/dev/null || true
-        notify_normal "✓ HDD heruntergefahren" "/dev/${base_device} ist jetzt im Standby (udisksctl)"
-    # 2. Fallback auf hdparm (flush Cache, dann Standby/Sleep)
+        if po_out=$(udisksctl power-off -b "/dev/${base_device}" 2>&1); then
+            [ -n "$po_out" ] && echo "unmounter: udisksctl power-off: $po_out"
+            notify_normal "✓ Power-off gesendet (udisksctl)" "/dev/${base_device} - Spin-Down wird geprüft"
+            poweroff_verify "$base_device"
+        else
+            echo "unmounter: udisksctl power-off FEHLGESCHLAGEN: $po_out" >&2
+            notify_critical "✗ udisksctl power-off fehlgeschlagen" "$po_out"
+        fi
+    # === DEV-Ansatz 2 (aktiver Fallback): hdparm -f (Cache-Flush) + -Y (ATA Sleep) ===
+    # + Direkte ATA-Kommandos; an internen SATA-Ports zuverlässig
+    # - Braucht sudo -A
+    # - Über USB meist wirkungslos: Viele Bridges unterstützen kein ATA-Passthrough
+    #   (SAT) -> typische Fehlermeldung "HDIO_DRIVE_CMD(standby) failed"
     elif command -v hdparm >/dev/null 2>&1; then
-        sudo -A hdparm -f "/dev/${base_device}" 2>/dev/null || true
-        sudo -A hdparm -Y "/dev/${base_device}" 2>/dev/null || true
-        notify_normal "✓ HDD heruntergefahren" "/dev/${base_device} ist jetzt im Standby (hdparm)"
+        sudo -A hdparm -f "/dev/${base_device}" || echo "unmounter: hdparm -f (Cache-Flush) fehlgeschlagen" >&2
+        if sudo -A hdparm -Y "/dev/${base_device}"; then
+            notify_normal "✓ Sleep gesendet (hdparm -Y)" "/dev/${base_device} - Spin-Down wird geprüft"
+            poweroff_verify "$base_device"
+        else
+            echo "unmounter: hdparm -Y fehlgeschlagen" >&2
+            notify_critical "✗ hdparm -Y fehlgeschlagen" "ATA-Sleep wurde nicht angenommen (USB-Bridge ohne Passthrough?)"
+        fi
+
+    # === DEV-Ansatz 3 (auskommentiert): sg_start --stop aus dem Paket sg3_utils ===
+    # Schickt SCSI START STOP UNIT direkt, am udisks-Daemon vorbei.
+    # + Nützlich wenn udisks2 zickt (z.B. "Device is busy" trotz erfolgreichem Aushängen)
+    # - Paket sg3_utils ist auf diesem System NICHT installiert; braucht sudo
+    # sudo sg_start --stop "/dev/${base_device}" && poweroff_verify "$base_device"
+
+    # === DEV-Ansatz 4 (auskommentiert, radikal): USB-Port per unbind stromlos schalten ===
+    # Nur für busgespeiste USB-HDDs: Gerät am USB-Bus abmelden. Der Port wird dabei
+    # in der Regel stromlos -> die Scheiben stoppen GARANTIERT.
+    # + Letzter Ausweg, wenn die Bridge alle Spin-Down-Kommandos ignoriert
+    # - Braucht sudo; das Device ist ERST NACH NEU EINSTECKEN wieder verfügbar
+    # - Extern gespeiste Gehäuse bleiben trotzdem an (nur die Datenverbindung ist weg)
+    # usbport=$(readlink -f "/sys/block/${base_device}")
+    # usbport=$(echo "$usbport" | grep -oE 'usb[0-9]+/[0-9][0-9.-]*' | cut -d/ -f2)   # z.B. "4-2"
+    # echo "$usbport" | sudo tee /sys/bus/usb/drivers/usb/unbind
+    # poweroff_verify "$base_device"
     else
         notify_critical " Weder udisksctl noch hdparm gefunden" "HDD konnte nicht heruntergefahren werden"
     fi
@@ -154,9 +313,9 @@ poweroff_hdd() {
 
 # Hauptskript
 # (lsblk bleibt hier als Laufwerkserkennung, da es robust für alle möglichen Devices wie Crypto und MTP agiert)
-mounteddroids="$(grep simple-mtpfs /etc/mtab 2>/dev/null | awk '{print "📱" $2}' || true)"
+mounteddroids="$(grep simple-mtpfs /etc/mtab 2>/dev/null | awk '{print " " $2}' || true)"
 lsblkoutput="$(lsblk -nrpo "name,type,size,mountpoint" 2>/dev/null || true)"
-mounteddrives="$(echo "$lsblkoutput" | awk '($2=="part"||$2=="crypt"||$2=="disk")&&$4!~/\/boot|\/home$|SWAP/&&length($4)>1{printf "💾%s (%s)\n",$4,$3}')"
+mounteddrives="$(echo "$lsblkoutput" | awk '($2=="part"||$2=="crypt"||$2=="disk")&&$4!~/\/boot|\/home$|SWAP/&&length($4)>1{printf "󰋊 %s (%s)\n",$4,$3}')"
 
 allunmountable="$(echo "$mounteddroids
 $mounteddrives" | sed "/^$/d;s/ *$//")"
@@ -169,9 +328,11 @@ fi
 chosen="$(echo "$allunmountable" | rofi_menu -p "Welches Laufwerk aushängen?")"
 [ -z "$chosen" ] && exit 0
 
-chosen="${chosen%% *}"
-# Verzeichnispfad extrahieren
-mountpoint="/${chosen#*/}"
+# Mountpoint extrahieren: Icon (erstes Feld) und Größen-Suffix " (…)" entfernen.
+# Format der Einträge: "<Icon> <Mountpoint> (<Größe>)" bzw. "<Icon> <Mountpoint>".
+# Funktioniert für beliebige Icons und auch bei Mountpoints mit Leerzeichen.
+entry="${chosen#* }"
+mountpoint="${entry% (*)}"
 
 # Prozesse behandeln
 handle_processes_using_directory "$mountpoint"
@@ -181,27 +342,41 @@ notify_normal "󰓦 Synchronisiere Daten..." "Stelle sicher, dass alle Daten ges
 sync
 
 # Device-Name für HDD-Check ermitteln
-device_name=$(findmnt -n -o SOURCE "$mountpoint" 2>/dev/null | sed 's/.*\///' || true)
+# === DEV 2026-11-14: Auf die PHYSISCHE Disk auflösen (LUKS-tauglich) ===
+# Alt: Bei LUKS landete der Mapper-Name ("luks-<UUID>") in device_name; die folgenden
+#      /sys/block-Checks (rotational, USB, Poweroff) liefen damit immer ins Leere.
+# Neu: resolve_base_disk folgt dm-Slaves und sysfs-Elternpfaden bis zur Basis-Disk
+#      (z.B. luks-... -> dm-1 -> sda1 -> sda). Für normal gemountete Partitionen
+#      ändert sich nichts (sdb1 -> sdb).
+# device_name=$(findmnt -n -o SOURCE "$mountpoint" 2>/dev/null | sed 's/.*\///' || true)
+source_dev=$(findmnt -n -o SOURCE "$mountpoint" || true)
+device_name=$(resolve_base_disk "$source_dev" || true)
+[ -n "$source_dev" ] && echo "unmounter: HDD-Check für ${source_dev} -> physische Disk: ${device_name:-UNBEKANNT}"
 
 # Laufwerk aushängen
 if sudo -A umount -l "$mountpoint" 2>/dev/null; then
-    notify_normal " Gerät ausgehängt" "$chosen wurde erfolgreich ausgehängt"
+    notify_normal " Gerät ausgehängt" "$mountpoint wurde erfolgreich ausgehängt"
 else
-    notify_critical " Fehler beim Aushängen" "Konnte $chosen nicht aushängen"
+    notify_critical " Fehler beim Aushängen" "Konnte $mountpoint nicht aushängen"
     exit 1
 fi
 
-# LUKS schließen falls verschlüsselt
-cryptid="$(echo "$lsblkoutput" | grep "/${chosen#*/}$" | awk '{print $1}' || true)"
+# LUKS schließen falls verschlüsselt (Suche über den Mountpoint in der lsblk-Ausgabe)
+cryptid="$(echo "$lsblkoutput" | grep " ${mountpoint}$" | awk '{print $1}' || true)"
 if [ -n "$cryptid" ] && [ -b "/dev/mapper/${cryptid##*/}" ]; then
-    if sudo -A cryptsetup close "${cryptid##*/}" 2>/dev/null; then
+    # DEV: 2>/dev/null entfernt - bleibt der Container offen, scheitert der
+    # folgende Poweroff mit "Device is busy"; die Ursache muss sichtbar sein.
+    if sudo -A cryptsetup close "${cryptid##*/}"; then
         notify_normal " Verschlüsselung geschlossen" "LUKS-Container ist wieder sicher verschlossen"
     fi
 fi
 
 # HDD herunterfahren falls es eine rotierende Disk ist
 if [ -n "$device_name" ] && is_rotating_disk "$device_name"; then
-    base_device=$(echo "$device_name" | sed 's/[0-9]*$//')
+    # DEV: resolve_base_disk liefert bereits die Basis-Disk. Die alte sed-Kürzung
+    # (Zahlen am Name-Ende abschneiden) würde z.B. "nvme0n1" zu "nvme0n" verstümmeln.
+    # base_device=$(echo "$device_name" | sed 's/[0-9]*$//')
+    base_device="$device_name"
 
     # Lade Policy-Einstellungen
     load_poweroff_policy

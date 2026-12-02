@@ -9,6 +9,9 @@
 # PATH und Umgebungsvariablen
 # ============================================================================
 
+# Theme einstellung für gputaskman
+export TEXTUAL_THEME=ansi-dark
+
 # Rust/Cargo
 export PATH="$HOME/.local/share/cargo/bin:$PATH"
 
