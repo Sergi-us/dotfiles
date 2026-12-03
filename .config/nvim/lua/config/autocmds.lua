@@ -52,57 +52,72 @@ autocmd("TextYankPost", {
 
 -- dwmblocks-local nach änderungen aktualisieren
 vim.cmd([[
-  autocmd BufWritePost ~/.local/src/dwmblocks-local/config.h !cd ~/.local/src/dwmblocks-local/; sudo make install && { killall -q dwmblocks;setsid -f dwmblocks }
+  autocmd BufWritePost ~/.local/src/dwmblocks-local/config.h !cd ~/.local/src/dwmblocks-local/; make && sudo make install && { killall -q dwmblocks;setsid -f dwmblocks }
 ]])
 
 -- dwmblocks-async nach änderungen aktualisieren
 vim.cmd([[
-  autocmd BufWritePost ~/.local/src/dwmblocks-async/config.h !cd ~/.local/src/dwmblocks-async/; sudo make install && { killall -q dwmblocks; setsid dwmblocks & }
+  autocmd BufWritePost ~/.local/src/dwmblocks-async/config.h !cd ~/.local/src/dwmblocks-async/; make && sudo make install && { killall -q dwmblocks; setsid dwmblocks & }
 ]])
 
 -- ST auto-compile
 vim.cmd([[
-  autocmd BufWritePost ~/.local/src/st/config.h !cd ~/.local/src/st/; sudo make install
+  autocmd BufWritePost ~/.local/src/st/config.h !cd ~/.local/src/st/; make && sudo make install
 ]])
 
 -- ST-DEV auto-compile
 vim.cmd([[
-  autocmd BufWritePost ~/.local/src/st-DEV/config.h !cd ~/.local/src/st-DEV/; sudo make install
+  autocmd BufWritePost ~/.local/src/st-DEV/config.h !cd ~/.local/src/st-DEV/; make && sudo make install
+]])
+
+-- ST-terminal auto-compile
+vim.cmd([[
+  autocmd BufWritePost ~/.local/src/st-terminal/config.h !cd ~/.local/src/st-terminal/; make && sudo make install
+]])
+
+-- ST-terminal-local auto-compile
+vim.cmd([[
+  autocmd BufWritePost ~/.local/src/st-terminal-local/config.h !cd ~/.local/src/st-terminal-local/; make && sudo make install
+]])
+
+-- ST-terminal-DEV auto-compile
+vim.cmd([[
+  autocmd BufWritePost ~/.local/src/st-terminal-DEV/config.h !cd ~/.local/src/st-terminal-DEV/; make && sudo make install
 ]])
 
 -- DWM auto-compile (mit Neustart)
 vim.cmd([[
-  autocmd BufWritePost ~/.local/src/DWM/config.h !cd ~/.local/src/DWM/; sudo make install
+  autocmd BufWritePost ~/.local/src/DWM/config.h !cd ~/.local/src/DWM/; make && sudo make install
 ]])
 
 -- DWM-local auto-compile (mit Neustart)
 vim.cmd([[
-  autocmd BufWritePost ~/.local/src/DWM-local/config.h !cd ~/.local/src/DWM-local/; sudo make install
+  autocmd BufWritePost ~/.local/src/DWM-local/config.h !cd ~/.local/src/DWM-local/; make && sudo make install
 ]])
 
 -- DWMDEV auto-compile (mit Neustart)
 vim.cmd([[
-  autocmd BufWritePost ~/.local/src/DWM-DEV/config.h !cd ~/.local/src/DWM-DEV/; sudo make install
+  autocmd BufWritePost ~/.local/src/DWM-DEV/config.h !cd ~/.local/src/DWM-DEV/; make && sudo make install
 ]])
 
 -- DMENU auto-compile
 vim.cmd([[
-  autocmd BufWritePost ~/.local/src/dmenu/config.h !cd ~/.local/src/dmenu/; sudo make install
+  autocmd BufWritePost ~/.local/src/dmenu/config.h !cd ~/.local/src/dmenu/; make && sudo make install
 ]])
 
 -- TABBED auto-compile
 vim.cmd([[
-  autocmd BufWritePost ~/.local/src/tabbed/config.h !cd ~/.local/src/tabbed/; sudo make install
+  autocmd BufWritePost ~/.local/src/tabbed/config.h !cd ~/.local/src/tabbed/; make && sudo make install
 ]])
 
 -- TABBED-DEV auto-compile
 vim.cmd([[
-  autocmd BufWritePost ~/.local/src/tabbed-DEV/config.h !cd ~/.local/src/tabbed-DEV/; sudo make install
+  autocmd BufWritePost ~/.local/src/tabbed-DEV/config.h !cd ~/.local/src/tabbed-DEV/; make && sudo make install
 ]])
 
 -- surf auto-compile
 vim.cmd([[
-  autocmd BufWritePost ~/.local/src/surf/config.h !cd ~/.local/src/surf/; sudo make install
+  autocmd BufWritePost ~/.local/src/surf/config.h !cd ~/.local/src/surf/; make && sudo make install
 ]])
 
 -- aktualisiert shortcust nach dem ändern von bm-files und bm-dirs

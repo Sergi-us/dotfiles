@@ -1,4 +1,5 @@
 # Yazi-Umstellungsdokumentation
+TODO Yazi kommt nicht zum Einsatz.. LF ist der bessere Dataimanager
 
 Tabellarischer Vergleich aller Funktionen zwischen LF und Yazi.
 

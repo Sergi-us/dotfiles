@@ -1,7 +1,7 @@
 # Backup-Dateien ignorieren
-AGENTS.md
 *.bac
 
+AGENTS.md
 # Weitere nützliche Ignores für Shell-Skripte
 *.tmp
 *.swp
