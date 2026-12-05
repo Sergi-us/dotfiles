@@ -1,10 +1,8 @@
 # SARBS lf-Einstellungen
-## 2026-12-05	SARBS - Löschen: d = Papierkorb (trashy), D = endgültig mit Abfrage
-## 2026-11-15	SARBS
-## 2026-11-15	Vorschau-Modus hinzugefügt: Umschaltung ueberzug-Bild <-> Metadaten (zm)
-## 2025-01-08	funktion für Bildkomprimierung hinzugefügt (bild-80-komprimieren) benötigt 'imagemagick' Trigger 'Pk'
+## 2026-12-05	DEV
 
-# Zwischenablage-Einfügen: Erledigt via clipctl (Yi = clip-paste, Yp = file-paste)
+# Zwischenablage: Yy legt Datei(en) als file://-URI in die X11-Zwischenablage.
+# Senden: S übergibt Datei(en) an eine laufende GUI-App (Adapter: gui-targets.csv).
 # TODO in mimeopen <o> *.webm hinzufügen
 
 # Hinweis zu Bildvorschauen
@@ -819,8 +817,7 @@ map Z zi
 # === Dateioperationen ===
 map d delete				# <d> Löschen in den Papierkorb (trashy)
 map D delete-permanent			# <D> Endgültig löschen (mit Sicherheitsabfrage)
-map SD sudo-loeschen			# <SD> Löschen mit sudo (fremder Besitz)
-map SB zeige-Besitz			# <SB> Besitzer der Auswahl anzeigen
+map S send-to-gui			# <S> Datei(en) an laufende GUI-App senden
 map E extract				# <E> Archiv extrahieren     (extract)
 map C copyto				# <C> Kopieren nach...       (copy)
 map M moveto				# <M> Verschieben nach...    (move)
@@ -869,17 +866,19 @@ map u $printf "%s" "$fx" | sed 's/.*\///' | xclip -selection clipboard	# u: Nur 
 # (Größer-als-Zeichen): Ähnlich wie der vorherige Befehl, aber für Piped (eine alternative YouTube-Frontend) URLs
 map <gt> $printf "%s" "$fx" | sed -E 's/^.+\[/https:\/\/piped.video\/watch?v=/' | sed -E 's/\]\..+//' | xclip -selection clipboard
 
-# Datei-Operationen über clipctl (systemweite Zwischenablage für Dateien)
-# Funktioniert zwischen lf-Instanzen und mit GUI-Dateimanagern
-cmd clip-file-copy $printf "%s" "$fx" | clipctl file-copy
-cmd clip-file-cut $printf "%s" "$fx" | clipctl file-cut
-cmd clip-file-paste $clipctl file-paste "$PWD"
-cmd clip-paste $clipctl clip-paste "$PWD"
+# Datei(en) als file://-URI in die X11-Zwischenablage legen.
+# Danach in einer GUI-Anwendung mit Strg+V einfügen.
+cmd copy-file-uri ${{
+	printf '%s\n' "$fx" | lf-copy-uri
+}}
+map Yy copy-file-uri			# Yy: Datei(en) in die Zwischenablage kopieren
 
-map Yy clip-file-copy		# Yy: Dateien zum Kopieren vormerken (systemweit)
-map Yx clip-file-cut		# Yx: Dateien zum Verschieben vormerken (systemweit)
-map Yp clip-file-paste		# Yp: Vorgemerkte Dateien hier einfügen
-map Yi clip-paste			# Yi: Zwischenablage-Inhalt als Datei speichern (Bilder, Text)
+# Datei(en) an eine laufende GUI-Anwendung senden.
+# Die Ziele stehen in ~/.config/lf/gui-targets.csv; die Zwischenablage
+# bleibt dabei unberührt.
+cmd send-to-gui ${{
+	printf '%s\n' "$fx" | lf-send-to-gui
+}}
 
 
 # === Git Befehle (g Menü) ===

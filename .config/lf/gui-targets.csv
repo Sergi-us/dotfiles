@@ -1,0 +1,33 @@
+# GUI-Ziele für "Senden an" in lf (Shift+S)
+#
+# Diese Tabelle wird ausschließlich von lf-send-to-gui gelesen. Yy
+# (Datei-URI-Zwischenablage) ist davon unabhängig und nutzt diese Datei nicht.
+#
+# Format: Klasse,Label,Modus,Befehl
+#
+#   Klasse   Fensterklasse aus `xdotool getwindowclassname`, klein
+#            geschrieben. Wildcards wie * sind erlaubt.
+#   Label    Name im Rofi-Menü. Pro Label erscheint ein Eintrag.
+#   Modus    uri  = "$@" enthält file://-URIs (für Browser)
+#            path = "$@" enthält normale Dateipfade (für Office/GIMP)
+#   Befehl   Shell-Schnipsel, der ausgeführt wird, wenn das Ziel gewählt
+#            wurde. "$@" steht für alle ausgewählten Dateien bzw. URIs.
+#            Kommas im Befehl sind erlaubt, weil er das letzte Feld ist.
+#
+# Kommentare beginnen mit # und müssen in einer eigenen Zeile stehen.
+# Es werden nur laufende GUI-Programme angeboten; gibt es keinen Treffer,
+# bleibt die Zwischenablage unberührt.
+#
+# Beispiel für ein Kommando pro Datei:
+#   app,App,path,for f in "$@"; do app "$f"; done
+
+firefox*,Firefox,uri,firefox --new-tab "$@"
+qutebrowser*,qutebrowser,uri,qutebrowser --target tab "$@"
+librewolf*,LibreWolf,uri,librewolf --new-tab "$@"
+
+libreoffice*,LibreOffice,path,libreoffice --norestore --nologo "$@"
+soffice*,LibreOffice,path,libreoffice --norestore --nologo "$@"
+
+# GIMP 3: Single-Instance-Verhalten testen. Falls es ein neues Fenster
+# öffnet statt die Datei im laufenden GIMP zu öffnen, Zeile entfernen.
+gimp*,GIMP,path,gimp "$@"

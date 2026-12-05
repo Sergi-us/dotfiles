@@ -1,0 +1,53 @@
+#!/bin/sh
+## 2026-12-05   SARBS
+# Datei(en) als file://-URI in die X11-Zwischenablage legen
+# Aufruf: printf '%s\n' "$fx" | lf-copy-uri
+#         lf-copy-uri DATEI [DATEI ...]
+#
+# Abhängigkeiten: python3, xclip, notify-send
+#
+# Wird von lf über <Yy> aufgerufen. Die Zwischenablage enthält danach
+# text/uri-list; GUI-Anwendungen können die Dateien mit Strg+V einfügen.
+# Es werden keine Dateien oder Pfade in clipctl abgelegt.
+
+set -f
+
+if [ "$#" -gt 0 ]; then
+	liste=$(printf '%s\n' "$@")
+elif [ -t 0 ]; then
+	echo "Aufruf: lf-copy-uri DATEI [DATEI ...]" >&2
+	exit 1
+else
+	liste=$(cat)
+fi
+
+[ -n "$liste" ] || {
+	notify-send "Zwischenablage" "Keine Datei ausgewählt."
+	exit 1
+}
+
+# Pfade in absolute file://-URIs umwandeln (Leerzeichen, Umlaute usw.
+# werden von pathlib korrekt prozentkodiert).
+uris=$(printf '%s\n' "$liste" | python3 -c '
+import pathlib
+import sys
+
+for line in sys.stdin:
+    pfad = line.rstrip("\n")
+    if pfad:
+        print(pathlib.Path(pfad).absolute().as_uri())
+')
+
+[ -n "$uris" ] || {
+	notify-send "Zwischenablage" "Keine gültige Datei ausgewählt."
+	exit 1
+}
+
+anzahl=$(printf '%s\n' "$uris" | grep -c .)
+
+printf '%s\n' "$uris" | xclip -selection clipboard -t text/uri-list || {
+	notify-send -u critical "Zwischenablage" "Datei-Clipboard konnte nicht gesetzt werden."
+	exit 1
+}
+
+notify-send "Zwischenablage" "${anzahl} Datei(en) kopiert – mit Strg+V einfügen."

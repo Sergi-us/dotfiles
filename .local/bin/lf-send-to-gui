@@ -1,0 +1,146 @@
+#!/bin/sh
+## 2026-12-05   SARBS
+# Datei(en) an eine bereits laufende GUI-Anwendung senden
+# Aufruf: printf '%s\n' "$fx" | lf-send-to-gui [--dry-run]
+#         lf-send-to-gui [--dry-run] DATEI [DATEI ...]
+#
+# Abhängigkeiten: xdotool, rofi, notify-send; python3 für den uri-Modus
+#
+# Es werden nur laufende Fenster angeboten, deren Klasse zu einem Eintrag
+# in gui-targets.csv passt. Die Übergabe erfolgt über den Befehl aus der
+# Tabelle; die Zwischenablage wird dabei nicht benutzt.
+#
+# Tabelle: ${XDG_CONFIG_HOME:-$HOME/.config}/lf/gui-targets.csv
+#          (kann für Tests über LF_GUI_TARGETS überschrieben werden)
+
+set -f
+
+tabelle="${LF_GUI_TARGETS:-${XDG_CONFIG_HOME:-$HOME/.config}/lf/gui-targets.csv}"
+trocken=0
+
+if [ "$1" = "--dry-run" ]; then
+	trocken=1
+	shift
+fi
+
+if [ "$#" -gt 0 ]; then
+	liste=$(printf '%s\n' "$@")
+elif [ -t 0 ]; then
+	echo "Aufruf: lf-send-to-gui [--dry-run] DATEI [DATEI ...]" >&2
+	exit 1
+else
+	liste=$(cat)
+fi
+
+[ -n "$liste" ] || {
+	notify-send "Senden" "Keine Datei ausgewählt."
+	exit 1
+}
+[ -f "$tabelle" ] || {
+	notify-send -u critical "Senden" "Adaptertabelle fehlt: $tabelle"
+	exit 1
+}
+
+# Laufende Fensterklassen einsammeln (klein geschrieben, ohne Duplikate).
+klassen=$(xdotool search --name '.*' 2>/dev/null | while IFS= read -r id; do
+	xdotool getwindowclassname "$id" 2>/dev/null
+done | tr '[:upper:]' '[:lower:]' | sed -e '/^[[:space:]]*$/d' -e '/^(null)$/d' | sort -u)
+
+[ -n "$klassen" ] || {
+	notify-send "Senden" "Keine geöffnete GUI-Anwendung gefunden."
+	exit 1
+}
+
+# Tabelle einlesen und pro passender Fensterklasse einen Zieleintrag anlegen.
+tmpdir=$(mktemp -d) || exit 1
+trap 'rm -rf "$tmpdir"' EXIT HUP INT TERM
+: > "$tmpdir/labels"
+: > "$tmpdir/ziele"
+
+sed -e 's/^[[:space:]]*//' -e '/^#/d' -e '/^[[:space:]]*$/d' "$tabelle" |
+while IFS=, read -r pattern label modus befehl; do
+	pattern=$(printf '%s' "$pattern" | sed 's/[[:space:]]*$//')
+	label=$(printf '%s' "$label" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+	modus=$(printf '%s' "$modus" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]')
+
+	[ -n "$pattern" ] && [ -n "$label" ] && [ -n "$modus" ] && [ -n "$befehl" ] || continue
+	pattern=$(printf '%s' "$pattern" | tr '[:upper:]' '[:lower:]')
+
+	while IFS= read -r klasse; do
+		[ -z "$klasse" ] && continue
+		case "$klasse" in
+			$pattern)
+				if ! grep -Fxq -- "$label" "$tmpdir/labels"; then
+					printf '%s\n' "$label" >> "$tmpdir/labels"
+					printf '%s\t%s\t%s\n' "$label" "$modus" "$befehl" >> "$tmpdir/ziele"
+				fi
+				;;
+		esac
+	done <<EOF
+$klassen
+EOF
+done
+
+[ -s "$tmpdir/ziele" ] || {
+	notify-send "Senden" "Keine passende GUI-Anwendung geöffnet."
+	exit 1
+}
+
+# Testmodus: nur zeigen, was möglich wäre.
+if [ "$trocken" -eq 1 ]; then
+	printf 'Dateien:\n%s\n\nZiele:\n' "$liste"
+	tab=$(printf '\t')
+	while IFS="$tab" read -r label modus befehl; do
+		printf '%s [%s]: %s\n' "$label" "$modus" "$befehl"
+	done < "$tmpdir/ziele"
+	exit 0
+fi
+
+command -v rofi >/dev/null 2>&1 || {
+	notify-send -u critical "Senden" "rofi nicht gefunden."
+	exit 1
+}
+
+auswahl=$(cut -f1 "$tmpdir/ziele" | rofi -dmenu -i -no-custom -p "Senden an:")
+[ -n "$auswahl" ] || exit 0
+
+tab=$(printf '\t')
+satz=$(grep -F -m1 -- "$auswahl$tab" "$tmpdir/ziele")
+[ -n "$satz" ] || {
+	notify-send -u critical "Senden" "Ziel nicht gefunden: $auswahl"
+	exit 1
+}
+
+modus=$(printf '%s' "$satz" | cut -f2)
+befehl=$(printf '%s' "$satz" | cut -f3-)
+
+# Dateien als Argumente bereitstellen; im uri-Modus als file://-URI.
+set --
+while IFS= read -r datei; do
+	[ -z "$datei" ] && continue
+	case "$modus" in
+		uri)
+			uri=$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).absolute().as_uri())' "$datei" 2>/dev/null) || continue
+			set -- "$@" "$uri"
+			;;
+		path)
+			set -- "$@" "$datei"
+			;;
+		*)
+			notify-send -u critical "Senden" "Unbekannter Modus in $tabelle: $modus"
+			exit 1
+			;;
+	esac
+done <<EOF
+$liste
+EOF
+
+[ "$#" -gt 0 ] || {
+	notify-send "Senden" "Keine gültige Datei ausgewählt."
+	exit 1
+}
+
+# GUI-Programm vom Terminal lösen und den Befehl mit den Dateien ausführen.
+# In der Tabelle steht "$@" für alle ausgewählten Dateien/URIs.
+setsid -f sh -c "$befehl" sh "$@" >/dev/null
+notify-send "Senden" "An $auswahl übergeben."
