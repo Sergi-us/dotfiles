@@ -1,4 +1,5 @@
 # SARBS lf-Einstellungen
+## 2026-12-05	SARBS - Löschen: d = Papierkorb (trashy), D = endgültig mit Abfrage
 ## 2026-11-15	SARBS
 ## 2026-11-15	Vorschau-Modus hinzugefügt: Umschaltung ueberzug-Bild <-> Metadaten (zm)
 ## 2025-01-08	funktion für Bildkomprimierung hinzugefügt (bild-80-komprimieren) benötigt 'imagemagick' Trigger 'Pk'
@@ -416,6 +417,7 @@ cmd extract ${{
 }}
 
 # Dateien in den Papierkorb verschieben (trashy)
+# Ohne Papierkorb (z. B. Netzwerk-Mount) greift lf-endgueltig-loeschen.
 cmd delete ${{
 	set -f
 	clear; tput cup $(($(tput lines)/3)); tput bold
@@ -437,29 +439,9 @@ cmd delete ${{
 		fi
 	done <<< "$fx"
 
-# 2. Falls Dateien nicht in den Papierkorb geschoben werden konnten -> Rückfrage
+# 2. Falls kein Papierkorb verfügbar ist -> gemeinsame Sicherheitsabfrage
 	if [ "$fail_count" -gt 0 ]; then
-		tput sgr0
-		printf '⚠️  Kein Papierkorb verfügbar für folgende Datei(en):\n\n'
-		printf '%s' "$trash_failed" | head -n 5
-
-		if [ "$fail_count" -gt 5 ]; then
-			printf '... und %s weitere\n' "$((fail_count - 5))"
-		fi
-
-		printf '\n%s Datei(en) ENDGÜLTIG löschen? [y/N] ' "$fail_count"
-		read -r ans
-		case "$ans" in
-			y|Y|j|J)
-				printf '%s' "$trash_failed" | while read -r file; do
-					[ -n "$file" ] && rm -rf -- "$file"
-				done
-				notify-send "🗑️ Endgültig gelöscht" "${fail_count} Datei(en) entfernt."
-				;;
-			*)
-				notify-send "❌ Abgebrochen" "Keine Dateien gelöscht."
-				;;
-		esac
+		lf-endgueltig-loeschen fallback "$trash_failed"
 	fi
 
 # 3. Benachrichtigung für die erfolgreich im Papierkorb gelandeten Dateien
@@ -468,6 +450,14 @@ cmd delete ${{
 	fi
 
 	lf -remote "send $id reload"
+}}
+
+# Dateien endgültig löschen (ohne Papierkorb, mit Sicherheitsabfrage)
+cmd delete-permanent ${{
+	if lf-endgueltig-loeschen direkt "$fx"; then
+		lf -remote "send $id reload"
+		lf -remote "send $id unselect"
+	fi
 }}
 
 # Dateien aus dem Papierkorb wiederherstellen (Interaktiv im Terminal)
@@ -827,7 +817,8 @@ map zz push :z<space>
 map Z zi
 
 # === Dateioperationen ===
-map D delete				# <D> Löschen                (delete)
+map d delete				# <d> Löschen in den Papierkorb (trashy)
+map D delete-permanent			# <D> Endgültig löschen (mit Sicherheitsabfrage)
 map SD sudo-loeschen			# <SD> Löschen mit sudo (fremder Besitz)
 map SB zeige-Besitz			# <SB> Besitzer der Auswahl anzeigen
 map E extract				# <E> Archiv extrahieren     (extract)

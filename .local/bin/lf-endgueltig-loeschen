@@ -1,0 +1,63 @@
+#!/bin/sh
+## 2026-12-05   SARBS
+# Sicherheitsabfrage für endgültiges Löschen in lf
+# Aufruf: lf-endgueltig-loeschen MODUS DATEILISTE
+#
+# MODUS:
+#   direkt   = permanentes Löschen über <D>, Liste kommt aus $fx
+#   fallback = trashy war nicht verfügbar, Liste kommt aus den Fehlschlägen
+#
+# DATEILISTE ist newline-separiert (lf-Variable $fx). Rückgabe 0, wenn
+# gelöscht wurde, 1 bei Abbruch oder leerer Liste. Reload und Unselect
+# erledigt der aufrufende lf-Befehl.
+
+set -f
+
+modus="$1"
+liste="$2"
+
+[ -n "$liste" ] || { printf 'Keine Datei ausgewählt.\n'; exit 1; }
+
+# Anzahl der Einträge und die ersten fünf zur Kontrolle anzeigen
+anzahl=$(printf '%s\n' "$liste" | grep -c .)
+[ "$anzahl" -gt 0 ] || { printf 'Keine Datei ausgewählt.\n'; exit 1; }
+
+case "$modus" in
+	fallback)
+		# Der Aufrufer hat den Bildschirm bereits vorbereitet
+		tput sgr0
+		printf '⚠️  Kein Papierkorb verfügbar für folgende Datei(en):\n\n'
+		;;
+	*)
+		clear
+		tput cup $(($(tput lines) / 3))
+		tput bold
+		printf '⚠️  Folgende Datei(en) werden ENDGÜLTIG gelöscht:\n\n'
+		tput sgr0
+		;;
+esac
+
+printf '%s\n' "$liste" | head -n 5
+if [ "$anzahl" -gt 5 ]; then
+	printf '... und %s weitere\n' "$((anzahl - 5))"
+fi
+
+printf '\n%s Datei(en) ENDGÜLTIG löschen? [y/N] ' "$anzahl"
+read -r antwort
+case "$antwort" in
+	y|Y|j|J)
+		;;
+	*)
+		notify-send "❌ Abgebrochen" "Keine Dateien gelöscht."
+		exit 1
+		;;
+esac
+
+# Die Liste kann Leerzeilen enthalten; diese werden übersprungen.
+printf '%s\n' "$liste" | while IFS= read -r datei; do
+	[ -z "$datei" ] && continue
+	rm -rf -- "$datei"
+done
+
+notify-send "🗑️ Endgültig gelöscht" "${anzahl} Datei(en) entfernt."
+exit 0

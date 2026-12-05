@@ -1,4 +1,5 @@
 #!/bin/sh
+## 2026-12-05   SARBS - Archiv-/ISO-Vorschau als Baum mit Größen und Icons (lf-archiv-vorschau)
 ## 2026-11-15   SARBS - Vorschau-Modus "meta": Metadaten statt ueberzug-Bild (lf-Binding zm)
 ## 2025-08-15   SARBS - Verbesserte Version
 # Konsistente Cache-Behandlung und Albumcover-Vorschau für mp3
@@ -216,8 +217,10 @@ case "$MIME" in
                 ;;
         esac
         ;;
-    application/*zip|application/x-tar|application/gzip|application/x-gzip|application/x-bzip2|application/x-xz|application/x-7z-compressed|application/x-rar|application/x-cpio|application/zstd|application/x-zstd)
-        atool --list -- "$1"
+    application/*zip|application/x-zip-compressed|application/x-tar|application/gzip|application/x-gzip|application/x-bzip2|application/x-xz|application/x-7z-compressed|application/x-rar|application/vnd.rar|application/x-cpio|application/zstd|application/x-zstd|application/x-iso9660-image|application/x-cd-image|application/x-udf)
+        # Baumvorschau mit Größen und Icons; $4 ist die Breite der Vorschau-
+        # spalte, OFFSET kommt aus dem Scroll-Binding <c-j>/<c-k>.
+        lf-archiv-vorschau "$1" "$(($4-2))" | tail -n "+$OFFSET"
         ;;
     *opendocument*)
         odt2txt "$1" | tail -n "+$OFFSET" | bat -p --color=always --theme ansi
